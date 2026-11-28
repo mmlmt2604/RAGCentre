@@ -135,7 +135,7 @@ class RequestGuard:
         public = self._is_public(scope)
 
         if not public and self._auth_required():
-            if principal["scope"] == NONE:
+            if principal.scope == NONE:
                 response = error_response(
                     401,
                     ErrorCode.UNAUTHORIZED.value,
@@ -144,7 +144,7 @@ class RequestGuard:
                 response.headers["WWW-Authenticate"] = "Bearer"
                 await response(scope, receive, send)
                 return
-            if principal["scope"] == READ and not read_scope_allows(scope["method"], path):
+            if principal.scope == READ and not read_scope_allows(scope["method"], path):
                 await error_response(
                     403, ErrorCode.READ_ONLY_TOKEN.value, "This key can read but cannot access this route."
                 )(scope, receive, send)
@@ -152,7 +152,7 @@ class RequestGuard:
 
         if (
             not public
-            and principal["kind"] == "session"
+            and principal.kind == "session"
             and scope["method"] in {"POST", "PUT", "PATCH", "DELETE"}
             and is_api_path(path)
             and not csrf_valid(headers, principal, scheme=scope["scheme"])

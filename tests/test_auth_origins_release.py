@@ -6,8 +6,10 @@ from starlette.datastructures import Headers
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from ragcentre.api.app import create_app
-from ragcentre.api.principal import csrf_valid
+from ragcentre.api.principal import Principal, csrf_valid
 from ragcentre.context import AppContext
+
+SESSION = Principal(kind="session", scope="full", user_id="user", csrf_secret="secret")
 
 
 @pytest.mark.parametrize(
@@ -38,7 +40,7 @@ from ragcentre.context import AppContext
 )
 def test_origin_parser(host: str, scheme: str, origin: str, allowed: bool) -> None:
     headers = Headers({"host": host, "origin": origin, "x-ragcentre-csrf": "secret"})
-    assert csrf_valid(headers, {"csrf_secret": "secret"}, scheme=scheme) is allowed
+    assert csrf_valid(headers, SESSION, scheme=scheme) is allowed
 
 
 @pytest.mark.parametrize("duplicate", ["origin", "host"])
@@ -51,14 +53,12 @@ def test_duplicate_authority_headers_rejected(duplicate: str) -> None:
             (duplicate.encode(), b"http://testserver" if duplicate == "origin" else b"testserver"),
         ]
     )
-    assert not csrf_valid(headers, {"csrf_secret": "secret"}, scheme="http")
+    assert not csrf_valid(headers, SESSION, scheme="http")
 
 
 @pytest.mark.parametrize("supplied", ["secret", "wrong", ""])
 def test_missing_origin_still_requires_csrf(supplied: str) -> None:
-    assert csrf_valid(Headers({"x-ragcentre-csrf": supplied}), {"csrf_secret": "secret"}, scheme="http") is (
-        supplied == "secret"
-    )
+    assert csrf_valid(Headers({"x-ragcentre-csrf": supplied}), SESSION, scheme="http") is (supplied == "secret")
 
 
 @pytest.mark.parametrize("origin", ["http://[", "", "null", "http://testserver:bad"])

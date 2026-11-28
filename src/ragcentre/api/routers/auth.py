@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from ragcentre.accounts import SESSION_COOKIE, normalize_username
 from ragcentre.api.deps import get_ctx, get_principal, require_session
+from ragcentre.api.principal import Principal
 from ragcentre.context import AppContext
 from ragcentre.errors import InvalidCredentials, RateLimited, SetupUnavailable
 from ragcentre.models import api
@@ -95,8 +96,8 @@ def auth_config(ctx: AppContext = Depends(get_ctx)) -> api.AuthConfig:
 
 
 @router.get("/auth/whoami", response_model=api.WhoAmI)
-def whoami(principal: dict[str, Any] = Depends(get_principal)) -> api.WhoAmI:
-    return api.WhoAmI(scope=principal["scope"], kind=principal["kind"])
+def whoami(principal: Principal = Depends(get_principal)) -> api.WhoAmI:
+    return api.WhoAmI(scope=principal.scope, kind=principal.kind)
 
 
 @router.post("/auth/setup", response_model=api.AuthSession, status_code=201)
@@ -142,9 +143,7 @@ def login(
 
 
 @router.post("/auth/logout", status_code=204)
-def logout(
-    request: Request, ctx: AppContext = Depends(get_ctx), _: dict[str, Any] = Depends(require_session)
-) -> Response:
+def logout(request: Request, ctx: AppContext = Depends(get_ctx), _: Principal = Depends(require_session)) -> Response:
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         ctx.accounts.revoke_session(token)
@@ -158,21 +157,22 @@ def change_password(
     body: api.PasswordChangeRequest,
     request: Request,
     ctx: AppContext = Depends(get_ctx),
-    principal: dict[str, Any] = Depends(require_session),
+    principal: Principal = Depends(require_session),
 ) -> Response:
-    ctx.accounts.change_password(principal["user_id"], body.current_password, body.new_password)
+    assert principal.user_id is not None  # a session principal always has a user
+    ctx.accounts.change_password(principal.user_id, body.current_password, body.new_password)
     response = Response(status_code=204)
     response.delete_cookie(SESSION_COOKIE, path="/")
     return response
 
 
 @router.get("/auth/me", response_model=api.Me)
-def me(ctx: AppContext = Depends(get_ctx), _: dict[str, Any] = Depends(require_session)) -> api.Me:
+def me(ctx: AppContext = Depends(get_ctx), _: Principal = Depends(require_session)) -> api.Me:
     user = ctx.accounts.account()
     assert user is not None  # require_session guarantees a session, which implies an account
     return _me(user)
 
 
 @router.get("/auth/csrf", response_model=api.CsrfToken)
-def csrf(principal: dict[str, Any] = Depends(require_session)) -> api.CsrfToken:
-    return api.CsrfToken(token=principal["csrf_secret"])
+def csrf(principal: Principal = Depends(require_session)) -> api.CsrfToken:
+    return api.CsrfToken(token=principal.csrf_secret or "")

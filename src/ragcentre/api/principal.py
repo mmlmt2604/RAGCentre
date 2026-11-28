@@ -1,8 +1,8 @@
-"""Principal resolution and the read-scope allowlist for the request guard.
+"""Principal resolution for the request guard.
 
 The guard authenticates before routing, so these helpers see only the raw ASGI scope and headers.
-A principal is a plain dict (``kind``, ``scope`` and any credential-specific fields); handlers read
-it through ``get_principal``.
+The result is a frozen :class:`Principal`; handlers read it through ``get_principal``. What each route
+requires of it lives in :mod:`ragcentre.api.policy`.
 """
 
 from __future__ import annotations
@@ -10,7 +10,9 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import re
+from dataclasses import dataclass, field
 from http.cookies import SimpleCookie
+from typing import Final, Literal
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
@@ -18,9 +20,42 @@ from starlette.datastructures import Headers
 from ragcentre.accounts import SESSION_COOKIE
 from ragcentre.context import AppContext
 
-FULL = "full"
-READ = "read"
-NONE = "none"
+Kind = Literal["session", "key", "admin_token", "none"]
+Scope = Literal["full", "read", "none"]
+
+FULL: Final = "full"
+READ: Final = "read"
+NONE: Final = "none"
+
+
+@dataclass(frozen=True, slots=True)
+class Principal:
+    """Who is calling and what scope the credential grants.
+
+    ``scope`` is the credential's reach (a read key is ``read``, an anonymous caller is ``none``).
+    ``team_id`` and ``platform_admin`` are reserved for team support and are unset for every
+    principal today.
+    """
+
+    kind: Kind
+    scope: Scope
+    user_id: str | None = None
+    key_id: str | None = None
+    team_id: str | None = None
+    platform_admin: bool = False
+    csrf_secret: str | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if (self.kind == "none") != (self.scope == NONE):
+            raise ValueError("an anonymous principal, and only an anonymous one, has scope 'none'")
+        if self.kind == "session" and (self.user_id is None or self.csrf_secret is None):
+            raise ValueError("a session principal needs a user id and a CSRF secret")
+        if self.kind == "key" and self.key_id is None:
+            raise ValueError("a key principal needs a key id")
+
+
+ANONYMOUS: Final = Principal(kind="none", scope=NONE)
+
 
 # The read-scope allowlist from docs/plans/agent-access.md §6. A read key can list/read corpora,
 # documents and pipeline status, and query; everything else is 403 read_only_token. Route templates
@@ -60,7 +95,7 @@ def _session_token(headers: Headers) -> str | None:
     return morsel.value if morsel is not None else None
 
 
-def resolve_principal(ctx: AppContext, headers: Headers) -> dict[str, str]:
+def resolve_principal(ctx: AppContext, headers: Headers) -> Principal:
     """Resolve a request to a principal. Bearer credentials win over the session cookie, and an
     invalid bearer never falls back to a cookie."""
     api_token = ctx.settings.api_token
@@ -69,23 +104,18 @@ def resolve_principal(ctx: AppContext, headers: Headers) -> dict[str, str]:
         scheme, _, supplied = auth.partition(" ")
         if scheme.lower() == "bearer" and supplied.strip():
             if api_token is not None and hmac.compare_digest(supplied.strip().encode(), api_token.encode()):
-                return {"kind": "admin_token", "scope": FULL}
+                return Principal(kind="admin_token", scope=FULL)
             key = ctx.accounts.key_for(supplied.strip())
             if key is not None:
-                return {"kind": "key", "scope": key["scope"], "key_id": key["id"]}
+                return Principal(kind="key", scope=READ if key["scope"] == READ else FULL, key_id=key["id"])
         # An invalid bearer is anonymous; it must not fall back to a cookie.
-        return {"kind": "none", "scope": NONE}
+        return ANONYMOUS
     token = _session_token(headers)
     if token is not None:
         session = ctx.accounts.session_for(token)
         if session is not None:
-            return {
-                "kind": "session",
-                "scope": FULL,
-                "user_id": session["user_id"],
-                "csrf_secret": session["csrf_secret"],
-            }
-    return {"kind": "none", "scope": NONE}
+            return Principal(kind="session", scope=FULL, user_id=session["user_id"], csrf_secret=session["csrf_secret"])
+    return ANONYMOUS
 
 
 def _origin(value: str) -> tuple[str, str, int] | None:
@@ -109,14 +139,14 @@ def _origin(value: str) -> tuple[str, str, int] | None:
         return None
 
 
-def csrf_valid(headers: Headers, principal: dict[str, str], *, scheme: str) -> bool:
+def csrf_valid(headers: Headers, principal: Principal, *, scheme: str) -> bool:
     """Check the session secret and any Origin against the effective ASGI request origin.
 
     Proxy trust belongs to the server's proxy middleware; raw forwarding headers are ignored here.
     Non-browser clients may omit Origin, but a present Origin must be a single valid match.
     """
     supplied = headers.get("x-ragcentre-csrf", "")
-    secret = principal.get("csrf_secret", "")
+    secret = principal.csrf_secret or ""
     if not supplied or not secret or not hmac.compare_digest(supplied.encode(), secret.encode()):
         return False
     origins = headers.getlist("origin")
