@@ -36,5 +36,5 @@ VOLUME /data
 EXPOSE 8700
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
   CMD python -c "import os,urllib.request as u; u.urlopen('http://127.0.0.1:%s/v1/health' % os.environ['RAGCENTRE_PORT'], timeout=2)"
-# Set RAGCENTRE_API_TOKEN, or create an account, for the non-loopback bind.
+# The non-loopback bind needs an account: `ragcentre account init`, or RAGCENTRE_ALLOW_REMOTE_SETUP=1.
 CMD ["ragcentre", "serve"]

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Remove the `RAGCENTRE_API_TOKEN` server credential and the `admin_token` principal. Nothing reads the
+  variable now, and `GET /v1/auth/whoami` no longer reports `kind: "admin_token"`. Create the first
+  account in the browser on a loopback bind, or with `ragcentre account init` (in Compose,
+  `docker compose exec -it ragcentre ragcentre account init`), then mint an API key under Account.
+- The CLI and `ragcentre-mcp` read that key from `RAGCENTRE_API_KEY`. They no longer read
+  `RAGCENTRE_API_TOKEN`, so rename the variable wherever a client sets it.
+- Rename `ragcentre serve --allow-no-token` to `--allow-no-account`. A non-loopback bind still needs an
+  existing account unless you pass it or set `RAGCENTRE_ALLOW_REMOTE_SETUP=1`.
+
 ## 0.0.4
 
 - Add chunk enrichment. An `enrich` pipeline node asks an `llm` provider for a short text per chunk

@@ -14,7 +14,7 @@ services:
         RAGCENTRE_EXTRAS: ${RAGCENTRE_EXTRAS:-}
     ports:
       # Bound to localhost for first-run browser setup. Before widening, create an account
-      # or set RAGCENTRE_API_TOKEN, and set RAGCENTRE_ALLOW_REMOTE_SETUP=0.
+      # (docker compose exec -it ragcentre ragcentre account init) and set RAGCENTRE_ALLOW_REMOTE_SETUP=0.
       - "127.0.0.1:8700:8700"
     volumes:
       - ragcentre-data:/data
@@ -22,11 +22,9 @@ services:
       # Lets RAGCentre find and call a parser that runs on this machine outside Compose (Linux needs this line).
       - "host.docker.internal:host-gateway"
     environment:
-      # Optional: a full-scope operator credential for the CLI/MCP. Leave unset to create an
-      # account in the browser on first run.
-      RAGCENTRE_API_TOKEN: ${RAGCENTRE_API_TOKEN:-}
       # Browser setup is enabled by default because the published port is localhost-only.
-      # Set to 0 to require `ragcentre account init`; disable this before widening the port.
+      # Set to 0 to require `docker compose exec -it ragcentre ragcentre account init`; disable this
+      # before widening the port.
       RAGCENTRE_ALLOW_REMOTE_SETUP: ${RAGCENTRE_ALLOW_REMOTE_SETUP:-1}
       # Where to look for parser shims: auto, off, or URLs (auto,http://gpu-box:8701 keeps both).
       RAGCENTRE_DISCOVERY_URLS: ${RAGCENTRE_DISCOVERY_URLS:-auto}

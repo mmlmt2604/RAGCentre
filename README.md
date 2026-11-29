@@ -32,25 +32,30 @@ Docker Compose enables first-run browser account setup by default and publishes 
 only on localhost. Open the URL and create your account; setup closes once an account exists.
 Use `docker compose -p <name> up --build` for a separate installation with its own data volume.
 
-To disable browser setup, set `RAGCENTRE_ALLOW_REMOTE_SETUP=0` and create the account from the CLI
-before starting the server:
+To create the account from a shell instead of the browser, run this in the running container:
+
+```sh
+docker compose exec -it ragcentre ragcentre account init
+```
+
+To disable browser setup, set `RAGCENTRE_ALLOW_REMOTE_SETUP=0` and create the account before
+starting the server:
 
 ```sh
 docker compose run --build --rm -it ragcentre ragcentre account init
 RAGCENTRE_ALLOW_REMOTE_SETUP=0 docker compose up --build
 ```
 
-You can also set `RAGCENTRE_API_TOKEN` for headless access. Before publishing the port beyond
-localhost, create an account or configure that token and disable first-run browser setup.
+Before publishing the port beyond localhost, create an account and disable first-run browser setup.
 
 On first run, open the web UI and create your account (username + password). The browser stays signed
 in with a cookie; **API keys** (minted under **Account**) are what the CLI, MCP and scripts use. For a
 headless or Docker host, create the account from the server's shell with `ragcentre account init`.
 
 Outside Docker Compose, first-run browser setup is enabled on loopback binds. A non-loopback bind
-requires an account, `RAGCENTRE_API_TOKEN`, or an explicit opt-in through
-`RAGCENTRE_ALLOW_REMOTE_SETUP=1` or `--allow-no-token`. Only `RAGCENTRE_ALLOW_REMOTE_SETUP=1`
-enables browser setup on that bind; `--allow-no-token` only permits startup.
+requires an account (`ragcentre account init`) or an explicit opt-in through
+`RAGCENTRE_ALLOW_REMOTE_SETUP=1` or `--allow-no-account`. Only `RAGCENTRE_ALLOW_REMOTE_SETUP=1`
+enables browser setup on that bind; `--allow-no-account` only permits startup.
 
 Behind an HTTPS reverse proxy, serve the UI and API on the same public origin. Preserve the public
 `Host` header, including a non-default port, and have the proxy overwrite `X-Forwarded-Proto` with
@@ -61,9 +66,9 @@ mutations match the browser's Origin against the effective HTTPS scheme, host an
 host headers are not used to replace Host. Mutations also require the session's CSRF secret;
 malformed, null or mismatched Origin headers are rejected.
 
-`RAGCENTRE_API_TOKEN` still works as a full-scope operator credential for the CLI and MCP. When a
-token is configured, `/v1/docs` and `/v1/openapi.json` require an Authorization header. To read the
-schema, run `curl -H "Authorization: Bearer $RAGCENTRE_API_TOKEN" http://127.0.0.1:8700/v1/openapi.json`.
+Once an account exists, `/v1/docs` and `/v1/openapi.json` require an Authorization header. To read the
+schema, run `curl -H "Authorization: Bearer $RAGCENTRE_API_KEY" http://127.0.0.1:8700/v1/openapi.json`
+with a full API key.
 
 The example parser services are Compose profiles, so one command also gives you a parser for PDFs,
 Office documents and images:
@@ -162,8 +167,8 @@ your documents' vocabulary).
 ## Command line
 
 `ragcentre serve` and `ragcentre worker` run the server and workers. Every other command is a
-client of the HTTP API (`RAGCENTRE_URL`, default `http://127.0.0.1:8700`; `RAGCENTRE_API_TOKEN`
-when the server requires a token). Names or ids are accepted wherever a provider, corpus,
+client of the HTTP API (`RAGCENTRE_URL`, default `http://127.0.0.1:8700`; `RAGCENTRE_API_KEY`
+once the server has an account). Names or ids are accepted wherever a provider, corpus,
 pipeline or dataset is expected, and `ragcentre --json …` prints the API's JSON.
 
 ```
@@ -188,7 +193,6 @@ Run `ragcentre COMMAND --help` for details.
 | `RAGCENTRE_DATA_DIR` | `./data` | Database, blobs, embedding cache and the default vector store |
 | `RAGCENTRE_HOST` / `RAGCENTRE_PORT` | `127.0.0.1` / `8700` | Where `serve` listens |
 | `RAGCENTRE_WORKERS` | `4` | Ingestion worker threads |
-| `RAGCENTRE_API_TOKEN` | unset | When set, API requests need `Authorization: Bearer <token>` except `GET /v1/health` |
 | `RAGCENTRE_ALLOW_REMOTE_SETUP` | unset | Allow first-run account setup in the browser on a non-loopback bind |
 | `RAGCENTRE_SECRET_KEY` | unset | Fernet key for storing provider secrets; without it only environment-variable references are allowed |
 | `RAGCENTRE_SECRET_ENV_PREFIXES` | `RAGCENTRE_PROVIDER_` | Comma-separated prefixes allowed for provider secret references |
