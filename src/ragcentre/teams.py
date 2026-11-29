@@ -6,6 +6,7 @@ import re
 import sqlite3
 from typing import Any, Final
 
+from ragcentre.api.capabilities import highest_role
 from ragcentre.db.connection import Database
 from ragcentre.errors import Conflict, ValidationFailed
 from ragcentre.hashing import new_id
@@ -111,3 +112,27 @@ def update_team(db: Database, team_id: str, changes: dict[str, Any]) -> dict[str
             except sqlite3.IntegrityError:
                 raise Conflict(f"A team with the slug {values.get('slug')!r} already exists.") from None
         return dict(conn.execute("SELECT * FROM teams WHERE id = ?", (team_id,)).fetchone())
+
+
+def memberships_of(db: Database, user_id: str) -> dict[str, dict[str, Any]]:
+    """A user's teams by team id, each with the effective role (the highest across membership sources)."""
+    rows = db.all(
+        "SELECT m.team_id, m.role, t.slug, t.name, t.status, t.created_at FROM team_memberships m "
+        "JOIN teams t ON t.id = m.team_id WHERE m.user_id = ? ORDER BY t.created_at, t.slug",
+        (user_id,),
+    )
+    roles: dict[str, list[str]] = {}
+    for row in rows:
+        roles.setdefault(row["team_id"], []).append(row["role"])
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if row["team_id"] not in result:
+            role = highest_role(roles[row["team_id"]])
+            result[row["team_id"]] = {
+                "team_id": row["team_id"],
+                "team_slug": row["slug"],
+                "team_name": row["name"],
+                "status": row["status"],
+                "role": role,
+            }
+    return result

@@ -41,6 +41,8 @@ class ErrorCode(StrEnum):
     CSRF_INVALID = "csrf_invalid"
     TEAM_REQUIRED = "team_required"
     TEAM_CONFLICT = "team_conflict"
+    FORBIDDEN = "forbidden"
+    TEAM_ARCHIVED = "team_archived"
 
 
 class RagError(Exception):
@@ -174,6 +176,21 @@ class TeamConflict(RagError):
 
     code = ErrorCode.TEAM_CONFLICT
     status = 400
+
+
+class Forbidden(RagError):
+    """The caller is in the team but its role (or key) lacks the capability. The sentence says which role
+    and who may do the thing."""
+
+    code = ErrorCode.FORBIDDEN
+    status = 403
+
+
+class TeamArchived(RagError):
+    """The team is archived: its members cannot use it until an administrator unarchives it."""
+
+    code = ErrorCode.TEAM_ARCHIVED
+    status = 403
 
 
 class GuardError(RagError):
