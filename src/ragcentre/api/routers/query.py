@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
+from ragcentre import audit
 from ragcentre.api import authz
 from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.principal import Principal
@@ -23,9 +24,10 @@ def query_corpus(
     ctx: AppContext = Depends(get_ctx),
     principal: Principal = Depends(get_principal),
 ) -> api.QueryResponse:
-    authz.require_corpus(ctx, principal, corpus_id)
+    team_id = authz.require_corpus(ctx, principal, corpus_id)
     if body.pipeline_id is not None:
         authz.require_pipeline(ctx, principal, body.pipeline_id)
+    audit.count_query(ctx, team_id, principal.kind)
     pipeline_id = body.pipeline_id
     if pipeline_id is None:
         pipeline_id = ctx.db.scalar("SELECT active_pipeline_id FROM corpora WHERE id = ?", (corpus_id,))
