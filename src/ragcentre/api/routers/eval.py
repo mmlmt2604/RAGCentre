@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 
-from ragcentre.api.deps import get_ctx
+from ragcentre.api import authz
+from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
+from ragcentre.api.principal import Principal
 from ragcentre.context import AppContext
 from ragcentre.errors import Conflict, NotFound, ValidationFailed
 from ragcentre.eval import runner
@@ -34,8 +36,13 @@ def _dataset_out(ctx: AppContext, dataset_id: str) -> api.EvalDataset:
 
 @router.post("/corpora/{corpus_id}/eval/datasets", response_model=api.EvalDataset, status_code=201)
 def upload_dataset(
-    corpus_id: str, name: str = Form(...), file: UploadFile = File(...), ctx: AppContext = Depends(get_ctx)
+    corpus_id: str,
+    name: str = Form(...),
+    file: UploadFile = File(...),
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.EvalDataset:
+    authz.require_corpus(ctx, principal, corpus_id)
     raw = file.file.read(MAX_DATASET_BYTES + 1)
     if len(raw) > MAX_DATASET_BYTES:
         raise ValidationFailed("The dataset file is larger than 50 MB.")
@@ -48,8 +55,12 @@ def upload_dataset(
 
 @router.get("/corpora/{corpus_id}/eval/datasets", response_model=api.Page[api.EvalDataset])
 def list_datasets(
-    corpus_id: str, params: PageParams = Depends(page_params), ctx: AppContext = Depends(get_ctx)
+    corpus_id: str,
+    params: PageParams = Depends(page_params),
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.Page[api.EvalDataset]:
+    authz.require_corpus(ctx, principal, corpus_id)
     rows = ctx.db.all(
         "SELECT id FROM eval_datasets WHERE corpus_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
         (corpus_id, params.limit + 1, params.offset),
@@ -59,21 +70,31 @@ def list_datasets(
 
 
 @router.get("/eval/datasets/{dataset_id}", response_model=api.EvalDataset)
-def get_dataset(dataset_id: str, ctx: AppContext = Depends(get_ctx)) -> api.EvalDataset:
+def get_dataset(
+    dataset_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.EvalDataset:
+    authz.require_dataset(ctx, principal, dataset_id)
     return _dataset_out(ctx, dataset_id)
 
 
 @router.get("/eval/datasets/{dataset_id}/items", response_model=api.Page[api.EvalItem])
 def get_dataset_items(
-    dataset_id: str, params: PageParams = Depends(page_params), ctx: AppContext = Depends(get_ctx)
+    dataset_id: str,
+    params: PageParams = Depends(page_params),
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.Page[api.EvalItem]:
+    authz.require_dataset(ctx, principal, dataset_id)
     _dataset_out(ctx, dataset_id)
     part, nxt = params.page(dataset_items(ctx, dataset_id))
     return api.Page[api.EvalItem](items=[api.EvalItem.model_validate(i) for i in part], next_cursor=nxt)
 
 
 @router.delete("/eval/datasets/{dataset_id}", status_code=204)
-def delete_dataset(dataset_id: str, ctx: AppContext = Depends(get_ctx)) -> Response:
+def delete_dataset(
+    dataset_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> Response:
+    authz.require_dataset(ctx, principal, dataset_id)
     _dataset_out(ctx, dataset_id)
     with ctx.db.write() as conn:
         busy = conn.execute(
@@ -91,8 +112,12 @@ def delete_dataset(dataset_id: str, ctx: AppContext = Depends(get_ctx)) -> Respo
 
 @router.get("/corpora/{corpus_id}/eval/runs", response_model=api.Page[api.EvalRun])
 def list_runs(
-    corpus_id: str, params: PageParams = Depends(page_params), ctx: AppContext = Depends(get_ctx)
+    corpus_id: str,
+    params: PageParams = Depends(page_params),
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.Page[api.EvalRun]:
+    authz.require_corpus(ctx, principal, corpus_id)
     rows = ctx.db.all(
         "SELECT r.id FROM eval_runs r JOIN eval_datasets d ON d.id = r.dataset_id WHERE d.corpus_id = ? "
         "ORDER BY r.created_at DESC, r.rowid DESC LIMIT ? OFFSET ?",
@@ -105,13 +130,21 @@ def list_runs(
 
 
 @router.post("/eval/runs", response_model=api.EvalRun, status_code=201)
-def create_run(body: api.EvalRunCreate, ctx: AppContext = Depends(get_ctx)) -> api.EvalRun:
+def create_run(
+    body: api.EvalRunCreate, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.EvalRun:
+    authz.require_dataset(ctx, principal, body.dataset_id)
+    for pipeline_id in body.pipeline_ids:
+        authz.require_pipeline(ctx, principal, pipeline_id)
     run_id = runner.create_run(ctx, body.dataset_id, body.pipeline_ids, body.k_values, body.allow_partial)
     return api.EvalRun.model_validate(runner.run_out(ctx, run_id))
 
 
 @router.get("/eval/runs/{run_id}", response_model=api.EvalRunDetail)
-def get_run(run_id: str, ctx: AppContext = Depends(get_ctx)) -> api.EvalRunDetail:
+def get_run(
+    run_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.EvalRunDetail:
+    authz.require_run(ctx, principal, run_id, kind="eval")
     return api.EvalRunDetail.model_validate(runner.run_detail(ctx, run_id))
 
 
@@ -124,7 +157,11 @@ def get_run_items(
     only: str | None = None,
     params: PageParams = Depends(page_params),
     ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.Page[api.EvalItemComparison]:
+    authz.require_run(ctx, principal, run_id, kind="eval")
+    authz.require_pipeline(ctx, principal, a)
+    authz.require_pipeline(ctx, principal, b)
     part, nxt = params.page(runner.item_comparisons(ctx, run_id, a, b, metric, only))
     return api.Page[api.EvalItemComparison](
         items=[api.EvalItemComparison.model_validate(x) for x in part], next_cursor=nxt

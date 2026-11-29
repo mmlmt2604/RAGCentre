@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from ragcentre.api.deps import get_ctx
+from ragcentre.api import authz
+from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
+from ragcentre.api.principal import Principal
 from ragcentre.context import AppContext
 from ragcentre.models import api
 from ragcentre.pipeline.status import get_pipeline, run_out, run_state
@@ -21,7 +23,14 @@ def list_runs(
     status: str | None = None,
     params: PageParams = Depends(page_params),
     ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.Page[api.NodeRun]:
+    if corpus_id:
+        authz.require_corpus(ctx, principal, corpus_id)
+    if document_id:
+        authz.require_document(ctx, principal, document_id)
+    if pipeline_id:
+        authz.require_pipeline(ctx, principal, pipeline_id)
     # Effective "blocked" states need Python, so pull candidate rows (bounded) and filter here.
     # The page cursor is only exact for unfiltered status; acceptable for the activity view.
     sql = "SELECT r.* FROM node_runs r WHERE 1=1"
@@ -47,10 +56,13 @@ def list_runs(
 
 
 @router.post("/node-runs/{run_id}/retry", response_model=api.NodeRun)
-def retry_run(run_id: int, ctx: AppContext = Depends(get_ctx)) -> api.NodeRun:
+def retry_run(
+    run_id: int, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.NodeRun:
     from ragcentre.errors import NotFound
     from ragcentre.timeutil import now_iso
 
+    authz.require_run(ctx, principal, run_id)
     cur = ctx.db.execute(
         "UPDATE node_runs SET status='pending', attempt=0, error_code=NULL, error_message=NULL, run_after=? WHERE id = ?",
         (now_iso(), run_id),

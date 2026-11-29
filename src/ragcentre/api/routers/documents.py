@@ -12,8 +12,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from fastapi.responses import JSONResponse
 
-from ragcentre.api.deps import get_ctx
+from ragcentre.api import authz
+from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
+from ragcentre.api.principal import Principal
 from ragcentre.context import AppContext
 from ragcentre.errors import Conflict, ErrorCode, NotFound, RagError, ValidationFailed
 from ragcentre.hashing import new_id
@@ -130,7 +132,9 @@ def upload(
     attributes: str | None = Form(None),
     external_id: str | None = Form(None),
     ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> JSONResponse:
+    authz.require_corpus(ctx, principal, corpus_id)
     content = file.file.read(ctx.settings.max_upload_bytes + 1)
     if len(content) > ctx.settings.max_upload_bytes:
         raise RagError("File is larger than the upload limit.", code=ErrorCode.PAYLOAD_TOO_LARGE, status=413)
@@ -235,11 +239,15 @@ def list_documents(
     pipeline_id: str | None = None,
     params: PageParams = Depends(page_params),
     ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.Page[api.Document]:
     """Active documents, newest first. ``q`` matches the filename or external id (case-insensitive);
     ``state`` filters by ingestion state, across all non-archived pipelines or only ``pipeline_id``."""
-    if ctx.db.one("SELECT id FROM corpora WHERE id = ?", (corpus_id,)) is None:
-        raise NotFound(f"Corpus {corpus_id} was not found.")
+    authz.require_corpus(ctx, principal, corpus_id)
+    if pipeline_id is not None:
+        authz.require_pipeline(
+            ctx, principal, pipeline_id, message=f"Pipeline {pipeline_id} was not found in this corpus."
+        )
     live_sql = (
         "SELECT DISTINCT pn.node_fp AS fp FROM pipeline_nodes pn JOIN pipelines p ON p.id = pn.pipeline_id "
         "WHERE p.corpus_id = ? AND p.archived = 0"
@@ -274,12 +282,21 @@ def list_documents(
 
 
 @router.get("/documents/{document_id}", response_model=api.Document)
-def get_document(document_id: str, ctx: AppContext = Depends(get_ctx)) -> api.Document:
+def get_document(
+    document_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.Document:
+    authz.require_document(ctx, principal, document_id)
     return _out(ctx, document_id)
 
 
 @router.patch("/documents/{document_id}", response_model=api.Document)
-def patch_document(document_id: str, body: api.DocumentPatch, ctx: AppContext = Depends(get_ctx)) -> api.Document:
+def patch_document(
+    document_id: str,
+    body: api.DocumentPatch,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> api.Document:
+    authz.require_document(ctx, principal, document_id)
     with document_lock(ctx.settings.data_dir, document_id), ctx.db.write() as conn:
         d = _get(ctx, document_id)
         if d["status"] != "active":
@@ -301,7 +318,10 @@ def patch_document(document_id: str, body: api.DocumentPatch, ctx: AppContext = 
 
 
 @router.delete("/documents/{document_id}", status_code=202)
-def delete_document(document_id: str, ctx: AppContext = Depends(get_ctx)) -> api.Document:
+def delete_document(
+    document_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.Document:
+    authz.require_document(ctx, principal, document_id)
     _get(ctx, document_id)
     with document_lock(ctx.settings.data_dir, document_id), ctx.db.write() as conn:
         on_document_deleted(conn, document_id)
@@ -310,7 +330,13 @@ def delete_document(document_id: str, ctx: AppContext = Depends(get_ctx)) -> api
 
 
 @router.put("/documents/{document_id}/content", response_model=api.Document)
-def replace_content(document_id: str, file: UploadFile = File(...), ctx: AppContext = Depends(get_ctx)) -> api.Document:
+def replace_content(
+    document_id: str,
+    file: UploadFile = File(...),
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> api.Document:
+    authz.require_document(ctx, principal, document_id)
     content = file.file.read(ctx.settings.max_upload_bytes + 1)
     if len(content) > ctx.settings.max_upload_bytes:
         raise RagError("File exceeds the upload limit.", code=ErrorCode.PAYLOAD_TOO_LARGE, status=413)
@@ -336,7 +362,10 @@ def replace_content(document_id: str, file: UploadFile = File(...), ctx: AppCont
 
 
 @router.get("/documents/{document_id}/content")
-def get_content(document_id: str, ctx: AppContext = Depends(get_ctx)) -> Response:
+def get_content(
+    document_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> Response:
+    authz.require_document(ctx, principal, document_id)
     with document_lock(ctx.settings.data_dir, document_id):
         d = _get(ctx, document_id)
         if d["status"] != "active":
@@ -366,7 +395,14 @@ def _document_pipeline(ctx: AppContext, document_id: str, pipeline_id: str) -> A
 
 
 @router.get("/documents/{document_id}/parsed")
-def get_parsed(document_id: str, pipeline_id: str, ctx: AppContext = Depends(get_ctx)) -> Any:
+def get_parsed(
+    document_id: str,
+    pipeline_id: str,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> Any:
+    authz.require_document(ctx, principal, document_id)
+    authz.require_pipeline(ctx, principal, pipeline_id, message=f"Pipeline {pipeline_id} was not found in this corpus.")
     with document_lock(ctx.settings.data_dir, document_id), ctx.db.read():
         pipeline = _document_pipeline(ctx, document_id, pipeline_id)
         nodes = json.loads(pipeline["resolved"])["nodes"]
@@ -435,6 +471,7 @@ def get_chunk(
     before: int = Query(default=0, ge=0, le=10),
     after: int = Query(default=0, ge=0, le=10),
     ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.ChunkWindow:
     """Read a current chunk and bounded neighbours from its own document and chunk stage.
 
@@ -442,6 +479,7 @@ def get_chunk(
     Chunk IDs identify stage/document/ordinal, not a revision snapshot. Without a pipeline selection,
     enrichment is null: several enrich stages can share the same underlying chunk ID.
     """
+    authz.require_chunk(ctx, principal, chunk_id)
     document_id = ctx.db.scalar("SELECT document_id FROM chunks WHERE id = ?", (chunk_id,))
     if document_id is None:
         raise NotFound(f"Chunk {chunk_id} was not found.")
@@ -481,7 +519,10 @@ def get_chunk(
 
 @router.get("/documents/{document_id}/outline", response_model=api.DocumentOutline)
 def get_outline(
-    document_id: str, pipeline_id: str | None = None, ctx: AppContext = Depends(get_ctx)
+    document_id: str,
+    pipeline_id: str | None = None,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.DocumentOutline:
     """Summarize the selected current chunk stage without reading chunk bodies.
 
@@ -493,6 +534,11 @@ def get_outline(
     metadata does not record a reliable source-page total (chunks can omit blank/trailing pages).
     Section page ranges remain available without loading the parsed document body.
     """
+    authz.require_document(ctx, principal, document_id)
+    if pipeline_id is not None:
+        authz.require_pipeline(
+            ctx, principal, pipeline_id, message=f"Pipeline {pipeline_id} was not found in this corpus."
+        )
     with document_lock(ctx.settings.data_dir, document_id), ctx.db.read():
         doc = _get(ctx, document_id)
         if doc["status"] != "active":
@@ -549,8 +595,14 @@ def get_outline(
 
 @router.get("/documents/{document_id}/chunks", response_model=list[api.Chunk])
 def get_chunks(
-    document_id: str, pipeline_id: str, node_id: str | None = None, ctx: AppContext = Depends(get_ctx)
+    document_id: str,
+    pipeline_id: str,
+    node_id: str | None = None,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> list[api.Chunk]:
+    authz.require_document(ctx, principal, document_id)
+    authz.require_pipeline(ctx, principal, pipeline_id, message=f"Pipeline {pipeline_id} was not found in this corpus.")
     with document_lock(ctx.settings.data_dir, document_id), ctx.db.read():
         pipeline = _document_pipeline(ctx, document_id, pipeline_id)
         chunk_fp, enrich_fp = _text_stage(pipeline, node_id)

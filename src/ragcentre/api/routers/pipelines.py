@@ -8,8 +8,10 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
-from ragcentre.api.deps import get_ctx
+from ragcentre.api import authz
+from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
+from ragcentre.api.principal import Principal
 from ragcentre.context import AppContext
 from ragcentre.errors import NotFound
 from ragcentre.models import api
@@ -66,8 +68,13 @@ def _diff(ctx: AppContext, a: dict[str, Any], b: dict[str, Any]) -> api.Pipeline
     },
 )
 def create(
-    corpus_id: str, body: dict[str, Any], dry_run: bool = False, ctx: AppContext = Depends(get_ctx)
+    corpus_id: str,
+    body: dict[str, Any],
+    dry_run: bool = False,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> JSONResponse:
+    authz.require_corpus(ctx, principal, corpus_id)
     if dry_run:
         data = api.PipelinePlan.model_validate(plan(ctx, corpus_id, body)).model_dump(mode="json")
         return JSONResponse(data, status_code=200)
@@ -81,7 +88,9 @@ def list_pipelines(
     archived: bool = False,
     params: PageParams = Depends(page_params),
     ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.Page[api.Pipeline]:
+    authz.require_corpus(ctx, principal, corpus_id)
     rows = ctx.db.all(
         "SELECT id FROM pipelines WHERE corpus_id = ? AND archived = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
         (corpus_id, int(archived), params.limit + 1, params.offset),
@@ -93,17 +102,27 @@ def list_pipelines(
 
 
 @router.get("/pipelines/{pipeline_id}", response_model=api.Pipeline)
-def get(pipeline_id: str, ctx: AppContext = Depends(get_ctx)) -> api.Pipeline:
+def get(
+    pipeline_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.Pipeline:
+    authz.require_pipeline(ctx, principal, pipeline_id)
     return pipeline_out(ctx, pipeline_id)
 
 
 @router.get("/pipelines/{pipeline_id}/status", response_model=api.PipelineStatus)
-def get_status(pipeline_id: str, ctx: AppContext = Depends(get_ctx)) -> api.PipelineStatus:
+def get_status(
+    pipeline_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.PipelineStatus:
+    authz.require_pipeline(ctx, principal, pipeline_id)
     return status(ctx, pipeline_id)
 
 
 @router.get("/pipelines/{pipeline_id}/diff", response_model=api.PipelineDiff)
-def diff(pipeline_id: str, against: str, ctx: AppContext = Depends(get_ctx)) -> api.PipelineDiff:
+def diff(
+    pipeline_id: str, against: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.PipelineDiff:
+    authz.require_pipeline(ctx, principal, pipeline_id)
+    authz.require_pipeline(ctx, principal, against)
     a = get_pipeline(ctx, pipeline_id)
     b = get_pipeline(ctx, against)
     if a["corpus_id"] != b["corpus_id"]:
@@ -112,7 +131,10 @@ def diff(pipeline_id: str, against: str, ctx: AppContext = Depends(get_ctx)) -> 
 
 
 @router.post("/pipelines/{pipeline_id}/retry-failed", response_model=api.RetryResult)
-def retry_failed(pipeline_id: str, ctx: AppContext = Depends(get_ctx)) -> api.RetryResult:
+def retry_failed(
+    pipeline_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.RetryResult:
+    authz.require_pipeline(ctx, principal, pipeline_id)
     pipeline = get_pipeline(ctx, pipeline_id)
     from ragcentre.timeutil import now_iso
 
@@ -125,6 +147,9 @@ def retry_failed(pipeline_id: str, ctx: AppContext = Depends(get_ctx)) -> api.Re
 
 
 @router.post("/pipelines/{pipeline_id}/archive", response_model=api.Pipeline)
-def archive(pipeline_id: str, ctx: AppContext = Depends(get_ctx)) -> api.Pipeline:
+def archive(
+    pipeline_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.Pipeline:
+    authz.require_pipeline(ctx, principal, pipeline_id)
     archive_pipeline(ctx, pipeline_id)
     return pipeline_out(ctx, pipeline_id)
