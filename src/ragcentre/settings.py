@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -16,6 +17,17 @@ def _int(env: Mapping[str, str], name: str, default: int) -> int:
         return int(raw)
     except ValueError as exc:
         raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+
+
+def _positive(env: Mapping[str, str], name: str, default: int) -> int:
+    value = _int(env, name, default)
+    if value < 1:
+        raise ValueError(f"{name} must be at least 1, got {value}")
+    return value
+
+
+def _flag(env: Mapping[str, str], name: str) -> bool:
+    return env.get(name, "").strip().lower() in ("1", "true", "yes")
 
 
 def _opt(env: Mapping[str, str], name: str) -> str | None:
@@ -55,6 +67,24 @@ class Settings:
     audit_counter_retention_days: int = 365
     audit_max_bytes: int = 1024 * 1024 * 1024
     audit_denied_per_minute: int = 30
+    # Local browser sessions end after ``session_idle_seconds`` without a request (checked to the minute, since
+    # the last-seen time is written at most once a minute) and after ``session_absolute_seconds`` whatever
+    # the activity. A setup link works for ``setup_link_hours`` after it is issued.
+    session_idle_seconds: int = 8 * 3600
+    session_absolute_seconds: int = 7 * 24 * 3600
+    setup_link_hours: int = 72
+    # Addresses or networks of reverse proxies whose X-Forwarded-For and X-Forwarded-Proto headers are believed.
+    # Empty (the default) trusts nothing: the client is the socket peer. ``cookie_secure`` marks the session
+    # cookie Secure even when the request arrives over plain HTTP (a proxy that terminates TLS).
+    trusted_proxies: tuple[str, ...] = ()
+    cookie_secure: bool = False
+
+    def __post_init__(self) -> None:
+        for entry in self.trusted_proxies:
+            try:
+                ipaddress.ip_network(entry, strict=False)
+            except ValueError:
+                raise ValueError(f"RAGCENTRE_TRUSTED_PROXIES: {entry!r} is not an IP address or network") from None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -75,11 +105,18 @@ class Settings:
                 for part in e.get("RAGCENTRE_EGRESS_ALLOW", "").split(",")
                 if part.strip()
             ),
-            allow_remote_setup=e.get("RAGCENTRE_ALLOW_REMOTE_SETUP", "").strip().lower() in ("1", "true", "yes"),
+            allow_remote_setup=_flag(e, "RAGCENTRE_ALLOW_REMOTE_SETUP"),
             audit_retention_days=_int(e, "RAGCENTRE_AUDIT_RETENTION_DAYS", 180),
             audit_counter_retention_days=_int(e, "RAGCENTRE_AUDIT_COUNTER_RETENTION_DAYS", 365),
             audit_max_bytes=_int(e, "RAGCENTRE_AUDIT_MAX_MB", 1024) * 1024 * 1024,
             audit_denied_per_minute=_int(e, "RAGCENTRE_AUDIT_DENIED_PER_MINUTE", 30),
+            session_idle_seconds=_positive(e, "RAGCENTRE_SESSION_IDLE_SECONDS", 8 * 3600),
+            session_absolute_seconds=_positive(e, "RAGCENTRE_SESSION_ABSOLUTE_SECONDS", 7 * 24 * 3600),
+            setup_link_hours=_positive(e, "RAGCENTRE_SETUP_LINK_HOURS", 72),
+            trusted_proxies=tuple(
+                part.strip() for part in e.get("RAGCENTRE_TRUSTED_PROXIES", "").split(",") if part.strip()
+            ),
+            cookie_secure=_flag(e, "RAGCENTRE_COOKIE_SECURE"),
             max_upload_mb=_int(e, "RAGCENTRE_MAX_UPLOAD_MB", 200),
             max_attempts=_int(e, "RAGCENTRE_MAX_ATTEMPTS", 5),
             discovery_urls=e.get("RAGCENTRE_DISCOVERY_URLS") or "auto",

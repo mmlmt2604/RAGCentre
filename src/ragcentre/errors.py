@@ -38,6 +38,8 @@ class ErrorCode(StrEnum):
     SETUP_REQUIRED = "setup_required"
     INVALID_CREDENTIALS = "invalid_credentials"
     SESSION_EXPIRED = "session_expired"
+    USER_DISABLED = "user_disabled"
+    SETUP_LINK_EXPIRED = "setup_link_expired"
     CSRF_INVALID = "csrf_invalid"
     TEAM_REQUIRED = "team_required"
     TEAM_CONFLICT = "team_conflict"
@@ -142,6 +144,27 @@ class InvalidCredentials(RagError):
 class RateLimited(RagError):
     code = ErrorCode.TOO_MANY_REQUESTS
     status = 429
+
+
+class SessionExpired(RagError):
+    """The session is known to the server but past its idle or absolute limit."""
+
+    code = ErrorCode.SESSION_EXPIRED
+    status = 401
+
+
+class UserDisabled(RagError):
+    """A signed-in user's account was disabled. Only a caller whose session exists is told."""
+
+    code = ErrorCode.USER_DISABLED
+    status = 403
+
+
+class SetupLinkExpired(RagError):
+    """A setup link that exists but has passed its expiry. Any other unusable link is a plain ``NotFound``."""
+
+    code = ErrorCode.SETUP_LINK_EXPIRED
+    status = 410
 
 
 class SetupUnavailable(RagError):
