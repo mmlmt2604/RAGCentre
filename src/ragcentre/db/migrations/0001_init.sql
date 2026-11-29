@@ -117,6 +117,8 @@ CREATE TABLE node_runs (
 );
 CREATE INDEX node_runs_claim ON node_runs (status, run_after);
 CREATE INDEX node_runs_node ON node_runs (corpus_id, node_fp, status);
+-- Claiming works one team at a time: a team's due runs are found through its corpora (queue/claims.py).
+CREATE INDEX node_runs_corpus_claim ON node_runs (corpus_id, status, run_after);
 
 CREATE TABLE parse_cache (
   cache_key TEXT PRIMARY KEY,             -- derived from the team (hashing.parse_cache_key), never shared across teams

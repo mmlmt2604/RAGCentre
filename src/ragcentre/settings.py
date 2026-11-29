@@ -78,6 +78,10 @@ class Settings:
     # cookie Secure even when the request arrives over plain HTTP (a proxy that terminates TLS).
     trusted_proxies: tuple[str, ...] = ()
     cookie_secure: bool = False
+    # How many node runs one team may have running at once, for a team a platform administrator has not given
+    # its own cap. ``None`` is no cap, so a deployment with one team uses every worker as before; claims still
+    # rotate between teams, oldest claim first.
+    team_ingest_concurrency: int | None = None
 
     def __post_init__(self) -> None:
         for entry in self.trusted_proxies:
@@ -117,6 +121,11 @@ class Settings:
                 part.strip() for part in e.get("RAGCENTRE_TRUSTED_PROXIES", "").split(",") if part.strip()
             ),
             cookie_secure=_flag(e, "RAGCENTRE_COOKIE_SECURE"),
+            team_ingest_concurrency=(
+                _positive(e, "RAGCENTRE_TEAM_INGEST_CONCURRENCY", 1)
+                if _opt(e, "RAGCENTRE_TEAM_INGEST_CONCURRENCY")
+                else None
+            ),
             max_upload_mb=_int(e, "RAGCENTRE_MAX_UPLOAD_MB", 200),
             max_attempts=_int(e, "RAGCENTRE_MAX_ATTEMPTS", 5),
             discovery_urls=e.get("RAGCENTRE_DISCOVERY_URLS") or "auto",

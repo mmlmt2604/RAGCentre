@@ -104,3 +104,38 @@ CREATE TABLE team_query_counts (
   count INTEGER NOT NULL,
   PRIMARY KEY (team_id, hour, principal_kind)
 ) WITHOUT ROWID;
+
+-- Per-team quotas and fair scheduling.
+-- Limits: ``ingest_concurrency`` NULL means the deployment default (RAGCENTRE_TEAM_INGEST_CONCURRENCY), 0 pauses
+-- the team's ingestion. A budget row caps the tokens one team may spend on one shared provider per UTC day; no
+-- row means unlimited. Only platform administrators set either.
+CREATE TABLE team_limits (
+  team_id TEXT PRIMARY KEY REFERENCES teams(id),
+  ingest_concurrency INTEGER CHECK (ingest_concurrency IS NULL OR ingest_concurrency >= 0),
+  updated_at TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE team_provider_budgets (
+  team_id TEXT NOT NULL REFERENCES teams(id),
+  provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+  daily_token_budget INTEGER NOT NULL CHECK (daily_token_budget >= 0),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (team_id, provider_id)
+) WITHOUT ROWID;
+
+-- What each team spent, per provider and UTC day (`YYYY-MM-DD`): charged on every LLM and embedding call,
+-- keyed by the team that owns the corpus the work belongs to, never by the caller. The provider id has no
+-- foreign key so a deleted provider leaves the team's history in place.
+CREATE TABLE team_usage (
+  team_id TEXT NOT NULL REFERENCES teams(id),
+  provider_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  tokens INTEGER NOT NULL,
+  calls INTEGER NOT NULL,
+  PRIMARY KEY (team_id, provider_id, day)
+) WITHOUT ROWID;
+
+-- When each team last had a run claimed: the claim order is oldest first, never-claimed teams before any.
+CREATE TABLE team_claim_state (
+  team_id TEXT PRIMARY KEY REFERENCES teams(id),
+  last_claimed_at TEXT NOT NULL
+) WITHOUT ROWID;
