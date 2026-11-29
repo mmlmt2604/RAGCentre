@@ -1,4 +1,5 @@
 import { useMutation, useQuery as useRawQuery, useQueryClient, type Query, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
+import { useMayDo } from "../features/auth/workspaceContext";
 import { ApiError, request, setCsrf, upload } from "./client";
 import { scoped, scopeKey, setScope, useScope } from "./scope";
 import type {
@@ -286,12 +287,14 @@ export function useProviders() {
 
 /** OCR shims and their readiness. Polls while the tab is visible, faster while a test runs. */
 export function useOcr() {
+  const admin = useMayDo("system:admin"); // the OCR services are the server's, so only a platform administrator sees them
   return useQuery({
     queryKey: keys.ocr,
     queryFn: () => request<OcrStatus>("/ocr-services"),
+    enabled: admin,
     retry: false,
     refetchInterval: ({ state }) => {
-      if (state.error instanceof ApiError && state.error.status === 401) return false; // the token prompt takes over
+      if (state.error instanceof ApiError && (state.error.status === 401 || state.error.status === 403)) return false;
       const busy = state.data?.scanning || state.data?.services.some((s) => s.state === "checking" || s.state === "looking" || s.rechecking);
       return busy ? OCR_BUSY_POLL_MS : OCR_POLL_MS;
     },

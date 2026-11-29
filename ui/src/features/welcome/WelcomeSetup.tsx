@@ -9,6 +9,7 @@ import type { Corpus, Document, OcrService, OcrStatus, Pipeline, ProviderInfo as
 import { Button } from "../../components/Button";
 import { Field, TextInput } from "../../components/Field";
 import { Fingerprint } from "../../components/Fingerprint";
+import { useWorkspace } from "../auth/workspaceContext";
 import { nextStep } from "../../lib/errors";
 import { bytes } from "../../lib/format";
 import { ocrLabel } from "../ocr/model";
@@ -35,19 +36,22 @@ import { ShimGuide } from "./ShimGuide";
  * Four choices fill in a live pipeline chain; nothing is created until the last step.
  */
 export function WelcomeSetup() {
+  const { me, active, can } = useWorkspace();
   const [params, setParams] = useSearchParams();
   const corpora = useCorpora();
   const atHome = useMatch("/");
   const [closed, setClosed] = useState(false);
-  const asked = params.has("setup");
-  const firstRun = Boolean(atHome && corpora.data && corpora.data.items.length === 0 && !setupSeen());
+  // The flow creates providers, so only someone who may manage them in this team is offered it.
+  const allowed = can("providers:manage");
+  const asked = allowed && params.has("setup");
+  const firstRun = Boolean(allowed && atHome && corpora.data && corpora.data.items.length === 0 && !setupSeen(me.id, active.id));
   // Latch open: the flow itself creates the first corpus, which ends "first run" mid-flow.
   const [latched, setLatched] = useState(false);
   if (firstRun && !closed && !latched) setLatched(true);
   if (!(asked || (latched && !closed))) return null;
 
   const close = (how: "done" | "skipped") => {
-    markSetupSeen(how);
+    markSetupSeen(me.id, active.id, how);
     setClosed(true);
     if (asked) {
       const next = new URLSearchParams(params);
@@ -120,7 +124,7 @@ function SetupDialog({ onClose }: { onClose: (how: "done" | "skipped") => void }
     if (running) return;
     onClose(step >= DONE ? "done" : "skipped");
   };
-  const ready = providers.data && (ocr.data || ocr.isError) && corpora.data;
+  const ready = providers.data && (ocr.data || ocr.isError || ocr.fetchStatus === "idle") && corpora.data;
 
   return (
     <dialog

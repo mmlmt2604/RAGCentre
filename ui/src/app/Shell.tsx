@@ -1,9 +1,16 @@
-import { Activity, ChevronDown, Database, Monitor, Moon, Plug, RotateCw, Settings2, Sun, UserRound, WifiOff } from "lucide-react";
+import { Activity, Building2, ChevronDown, Database, Monitor, Moon, Plug, RotateCw, Settings2, Sun, UserRound, Users, WifiOff, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, Outlet, useMatch, useNavigate, useParams } from "react-router";
-import { useCorpus, useHealth, useLogout, useMe } from "../api/hooks";
+import { Link, NavLink, Outlet, useMatch, useParams } from "react-router";
+import { useCorpus, useHealth } from "../api/hooks";
 import { StatusIndicator } from "../components/Status";
+import type { Capability } from "../features/auth/capabilities";
+import { ROLE_LABEL } from "../features/auth/capabilities";
+import { ArchivedTeam } from "../features/auth/screens";
+import { useResourceTeam } from "../features/auth/useResourceTeam";
+import { useSignOut } from "../features/auth/useSignOut";
+import { ScopeBoundary } from "../features/auth/Workspace";
+import { useWorkspace } from "../features/auth/workspaceContext";
 import { OcrBarStatus } from "../features/ocr/OcrBarStatus";
 import { OcrWatcher } from "../features/ocr/OcrWatcher";
 import { WelcomeSetup } from "../features/welcome/WelcomeSetup";
@@ -12,14 +19,24 @@ import { useTheme, type ThemePref } from "../lib/theme";
 
 const DevMenu = import.meta.env.DEV && import.meta.env.VITE_MOCK !== "0" ? lazy(() => import("./DevMenu")) : null;
 
-const RAIL = [
-  { to: "/", label: "Corpora", icon: Database, end: true, match: ["/", "/corpora/*"] },
+interface RailItem {
+  to: string;
+  label: string;
+  icon: typeof Database;
+  end?: boolean;
+  /** Left out of the rail for roles without it, so no link leads to a refusal. */
+  needs?: Capability;
+}
+
+const RAIL: RailItem[] = [
+  { to: "/", label: "Corpora", icon: Database, end: true },
   { to: "/providers", label: "Providers", icon: Plug },
   { to: "/activity", label: "Activity", icon: Activity },
-  { to: "/admin", label: "Admin", icon: Settings2 },
+  { to: "/members", label: "Members", icon: Users, needs: "members:manage" },
+  { to: "/admin", label: "Admin", icon: Settings2, needs: "system:admin" },
 ];
 
-function RailLink({ to, label, icon: Icon, end }: (typeof RAIL)[number]) {
+function RailLink({ to, label, icon: Icon, end }: RailItem) {
   const inCorpus = useMatch("/corpora/*");
   return (
     <NavLink
@@ -46,24 +63,69 @@ function ThemeSwitch() {
   );
 }
 
-/** The signed-in account's affordance in the header: name, account page, sign out. */
-function AccountMenu() {
-  const me = useMe();
-  const logout = useLogout();
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+/** Closes a menu when a click lands outside it. */
+function useDismiss(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node)) close();
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
+  }, [open, close]);
+  return ref;
+}
 
-  if (!me.data) return null;
+/** The team this tab acts in, and the way to act in another. The choice belongs to this tab alone. */
+function TeamSwitcher() {
+  const { teams, active, selectTeam } = useWorkspace();
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(open, () => setOpen(false));
+  if (teams.length < 2) {
+    return (
+      <span className="shell-team__label" title="Your team">
+        <Building2 size={15} strokeWidth={1.75} aria-hidden />
+        <span className="shell-account__name">{active.name}</span>
+      </span>
+    );
+  }
+  return (
+    <div className="shell-account shell-team" ref={ref}>
+      <button type="button" className="shell-account__btn" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" aria-label={`Team: ${active.name}. Switch team.`}>
+        <Building2 size={15} strokeWidth={1.75} aria-hidden />
+        <span className="shell-account__name">{active.name}</span>
+        <ChevronDown size={12} strokeWidth={1.75} aria-hidden />
+      </button>
+      {open ? (
+        <div className="shell-account__menu" role="menu" aria-label="Teams">
+          {teams.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={t.id === active.id}
+              onClick={() => {
+                setOpen(false);
+                if (t.id !== active.id) selectTeam(t.id);
+              }}
+            >
+              <span className="shell-team__name">{t.name}</span>
+              {t.archived ? <span className="shell-team__tag">Archived</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The signed-in account's affordance in the header: name, account page, sign out. */
+function AccountMenu() {
+  const { me } = useWorkspace();
+  const { signOut } = useSignOut();
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(open, () => setOpen(false));
 
   return (
     <div className="shell-account" ref={ref}>
@@ -73,23 +135,23 @@ function AccountMenu() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="menu"
-        title={`Signed in as ${me.data.username}`}
+        title={`Signed in as ${me.username}`}
       >
         <UserRound size={15} strokeWidth={1.75} aria-hidden />
-        <span className="shell-account__name">{me.data.username}</span>
+        <span className="shell-account__name">{me.username}</span>
         <ChevronDown size={12} strokeWidth={1.75} aria-hidden />
       </button>
       {open ? (
         <div className="shell-account__menu" role="menu">
           <Link to="/account" role="menuitem" onClick={() => setOpen(false)}>
-            Account &amp; API keys
+            Account
           </Link>
           <button
             type="button"
             role="menuitem"
             onClick={() => {
               setOpen(false);
-              logout.mutate(undefined, { onSuccess: () => navigate("/login", { replace: true }) });
+              signOut();
             }}
           >
             Sign out
@@ -126,6 +188,7 @@ function Crumbs() {
 
 function StatusBar() {
   const health = useHealth();
+  const { me, active, role } = useWorkspace();
   const connected = health.isSuccess;
   return (
     <footer className="shell-status">
@@ -138,9 +201,11 @@ function StatusBar() {
         <>
           <span className="shell-status__fact">{count(health.data.workers)} workers</span>
           <span className="shell-status__fact">v{health.data.version}</span>
-          {health.data.auth_required ? <span className="shell-status__fact">Signed in</span> : null}
         </>
       ) : null}
+      <span className="shell-status__fact" aria-label="Signed in as">
+        {me.username} · {active.name} · {ROLE_LABEL[role]}
+      </span>
       <span className="shell-status__spacer" />
       {DevMenu ? (
         <Suspense fallback={null}>
@@ -176,7 +241,31 @@ function OfflineBanner() {
   );
 }
 
-export function Shell() {
+/** Says why the app, not the person, changed the team, until it is read. */
+function TeamNotice() {
+  const { notice, dismissNotice } = useWorkspace();
+  if (!notice) return null;
+  return (
+    <div className="shell-notice" role="status">
+      <span>{notice}</span>
+      <button type="button" className="rc-iconbtn" onClick={dismissNotice} aria-label="Dismiss">
+        <X size={14} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/** What the page area shows: the team's pages, or why there are none. */
+function Content() {
+  const { teams, active, selectTeam, recheck } = useWorkspace();
+  if (active.archived) {
+    return <ArchivedTeam team={active} others={teams.filter((t) => !t.archived && t.id !== active.id)} onChoose={(id) => selectTeam(id)} onCheck={recheck} />;
+  }
+  return <Outlet />;
+}
+
+function Frame() {
+  const { can } = useWorkspace();
   return (
     <div className="shell">
       <a href="#main" className="shell-skip">Skip to content</a>
@@ -189,24 +278,44 @@ export function Shell() {
             <rect x="14" y="20" width="11" height="4" fill="var(--warn)" />
           </svg>
         </Link>
-        {RAIL.map((r) => (
+        {RAIL.filter((r) => !r.needs || can(r.needs)).map((r) => (
           <RailLink key={r.to} {...r} />
         ))}
       </nav>
       <header className="shell-top">
         <Crumbs />
         <span className="shell-top__spacer" />
+        <TeamSwitcher />
         <AccountMenu />
         <ThemeSwitch />
       </header>
       <div className="shell-body">
         <OfflineBanner />
-        <Outlet />
+        <TeamNotice />
+        <Content />
       </div>
       <StatusBar />
-      <OcrWatcher />
+      {can("system:admin") ? <OcrWatcher /> : null}
       <WelcomeSetup />
     </div>
+  );
+}
+
+/** The signed-in frame. Everything inside restarts when the user or the team changes. */
+export function Shell() {
+  return (
+    <ScopeBoundary>
+      <Frame />
+    </ScopeBoundary>
+  );
+}
+
+/** Shown for the moment between opening something of another team and acting in that team. */
+export function TeamSwitching() {
+  return (
+    <p className="auth-loading page-pad" role="status">
+      <span className="rc-spinner" aria-hidden /> Switching team…
+    </p>
   );
 }
 
@@ -215,6 +324,8 @@ export function CorpusLayout() {
   const { corpusId } = useParams();
   const corpus = useCorpus(corpusId);
   const c = corpus.data;
+  // A corpus of another team switches the team first; its pages wait, so they never show with the wrong controls.
+  const inTeam = useResourceTeam(c?.team_id, c ? `${c.name}` : "This corpus");
   const active = c?.pipelines.find((p) => p.id === c.active_pipeline_id);
   const degraded = c?.pipelines.filter((p) => p.status === "degraded").length ?? 0;
   const base = `/corpora/${corpusId}`;
@@ -268,7 +379,7 @@ export function CorpusLayout() {
         </nav>
       </aside>
       <main id="main" className="corpus-main" tabIndex={-1}>
-        <Outlet />
+        {inTeam ? <Outlet /> : <TeamSwitching />}
       </main>
     </div>
   );

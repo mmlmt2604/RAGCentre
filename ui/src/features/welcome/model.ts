@@ -4,20 +4,21 @@ import type { OcrService, OcrStatus, PipelineConfig, ProviderInfo as Provider, P
 import { PROVIDER_NAME_RE } from "../../lib/configSchema";
 import { ENGINES, shimCommand, urlPort, type EngineId, type RunWith } from "./engines";
 
-const KEY = "ragcentre.setup";
+/** One flag per person and team: finishing or skipping the flow in one team says nothing about another. */
+const seenKey = (userId: string, teamId: string) => `ragcentre.setup.${userId}.${teamId}`;
 
-/** "done" or "skipped" once the visitor has finished or dismissed the welcome flow. */
-export function setupSeen(): boolean {
+/** "done" or "skipped" once this person has finished or dismissed the welcome flow in this team. */
+export function setupSeen(userId: string, teamId: string): boolean {
   try {
-    return Boolean(localStorage.getItem(KEY));
+    return Boolean(localStorage.getItem(seenKey(userId, teamId)));
   } catch {
     return false;
   }
 }
 
-export function markSetupSeen(how: "done" | "skipped") {
+export function markSetupSeen(userId: string, teamId: string, how: "done" | "skipped") {
   try {
-    localStorage.setItem(KEY, how);
+    localStorage.setItem(seenKey(userId, teamId), how);
   } catch {
     /* storage unavailable: the flow may show again next visit */
   }

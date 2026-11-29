@@ -21,6 +21,7 @@ export function OcrPanel({ provider }: { provider: Provider }) {
   const check = useOcrCheck(provider.id);
   const service = ocr.data?.services.find((s) => s.provider_id === provider.id);
 
+  if (ocr.fetchStatus === "idle" && !ocr.data && !ocr.isError) return null; // not a platform administrator: OCR services are the server's
   if (ocr.isError && !service) return <ErrorState error={ocr.error} title="OCR status is unavailable" onRetry={() => void ocr.refetch()} />;
   if (!service) return <Skeleton width="100%" height={112} />;
 

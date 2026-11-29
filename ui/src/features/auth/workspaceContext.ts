@@ -39,3 +39,8 @@ export function useCan(capability: Capability): boolean {
   return useWorkspace().can(capability);
 }
 
+
+/** Like `useCan`, for code that may run outside the signed-in app: without a workspace nothing is allowed. */
+export function useMayDo(capability: Capability): boolean {
+  return useContext(WorkspaceContext)?.can(capability) ?? false;
+}
