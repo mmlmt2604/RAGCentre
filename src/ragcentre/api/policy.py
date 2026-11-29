@@ -83,7 +83,7 @@ _CORPUS, _DOCUMENT, _PIPELINE, _PROVIDER = (
 _DATASET, _RUN = _path("dataset_id"), _path("run_id")
 _TEAM = _header("X-RAGCentre-Team-ID")
 _READ_CORPUS, _WRITE_CORPUS, _QUERY = Capability.CORPUS_READ, Capability.CORPUS_WRITE, Capability.QUERY
-_PROVIDERS, _KEYS = Capability.PROVIDERS_MANAGE, Capability.KEYS_MANAGE
+_PROVIDERS, _KEYS = Capability.PROVIDERS_MANAGE, Capability.KEYS_OWN
 _TEAMS, _SYSTEM, _AUDIT = Capability.TEAMS_MANAGE, Capability.SYSTEM_ADMIN, Capability.AUDIT_READ
 _USERS, _MEMBERS = Capability.USERS_MANAGE, Capability.MEMBERS_MANAGE
 
@@ -153,7 +153,7 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     # Everything else needs a full-scope credential.
     _r("POST", "/v1/admin/gc", _ADMIN, _SYSTEM),
     _r("POST", "/v1/admin/cache/clear", _ADMIN, _SYSTEM),
-    _r("GET", "/v1/teams", _ADMIN, _TEAMS),
+    _r("GET", "/v1/teams", _READ, _READ_CORPUS),
     _r("POST", "/v1/teams", _ADMIN, _TEAMS),
     _r("GET", "/v1/teams/{team_id}", _ADMIN, _TEAMS, _path("team_id")),
     _r("PATCH", "/v1/teams/{team_id}", _ADMIN, _TEAMS, _path("team_id")),
@@ -171,7 +171,7 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("GET", "/v1/audit", _ADMIN, _SYSTEM),
     _r("GET", "/v1/ocr-services", _ADMIN, _SYSTEM),
     _r("POST", "/v1/ocr-services/scan", _ADMIN, _SYSTEM),
-    _r("GET", "/v1/provider-types", _FULL, None),
+    _r("GET", "/v1/provider-types", _READ, None),
     _r("GET", "/v1/providers", _FULL, _PROVIDERS, _TEAM),
     _r("POST", "/v1/providers", _FULL, _PROVIDERS, _TEAM),
     _r("GET", "/v1/providers/{provider_id}", _FULL, _PROVIDERS, _PROVIDER),

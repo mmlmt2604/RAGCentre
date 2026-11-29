@@ -55,7 +55,7 @@ def test_keys_endpoints_are_session_only(client: TestClient) -> None:
     full = _create_key(client, csrf, "cli", "full")
     headers = {"Authorization": f"Bearer {full['key']}"}
     # A full key is also rejected: key management is a browser-session action.
-    assert client.get("/v1/keys", headers=headers).status_code == 401
+    assert client.get("/v1/keys", headers=headers).status_code == 403
 
 
 def test_read_key_is_confined_to_read_routes(client: TestClient) -> None:
@@ -66,6 +66,12 @@ def test_read_key_is_confined_to_read_routes(client: TestClient) -> None:
     assert client.get("/v1/auth/whoami", headers=headers).json() == {
         "scope": "read",
         "kind": "key",
+        "key_id": read["id"],
+        "key_name": read["name"],
+        "expires_at": read["expires_at"],
+        "role_cap": "platform_admin",
+        "effective_scope": "read",
+        "team_slug": "main",
         "team_id": "team-main",
         "team_name": "main",
     }
@@ -85,6 +91,12 @@ def test_full_key_can_manage_resources(client: TestClient) -> None:
     assert client.get("/v1/auth/whoami", headers=headers).json() == {
         "scope": "full",
         "kind": "key",
+        "key_id": full["id"],
+        "key_name": full["name"],
+        "expires_at": full["expires_at"],
+        "role_cap": "platform_admin",
+        "effective_scope": "full",
+        "team_slug": "main",
         "team_id": "team-main",
         "team_name": "main",
     }

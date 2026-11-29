@@ -11,7 +11,7 @@ import pytest
 
 from ragcentre.errors import Forbidden, ValidationFailed
 from ragcentre.timeutil import after, parse_iso
-from users_support import Env, install_clock, open_env
+from users_support import Caller, Env, install_clock, open_env
 
 DAY = 86400
 
@@ -95,3 +95,118 @@ def test_service_refuses_viewer_full_and_nonmember_keys(env: Env) -> None:
         env.ctx.accounts.create_key("bad", "full", team_id=team["id"], created_by_user_id=user_id)
     with pytest.raises(Forbidden):
         env.ctx.accounts.create_key("bad", "read", team_id="other", created_by_user_id=user_id)
+
+
+def _mint(caller: Caller, team: str, scope: str = "read", **extra: object) -> dict:
+    response = caller.post("/keys", team=team, json={"name": f"{team}-cli", "scope": scope, **extra})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+@pytest.mark.parametrize("role", ["viewer", "editor", "owner"])
+def test_members_mint_list_and_revoke_their_own_keys(env: Env, role: str) -> None:
+    team = env.create_team("a")
+    caller = env.onboard("member", team["id"], role)
+    own = _mint(caller, "a")
+    other = _mint(env.admin, "a")
+    listed = caller.get("/keys", team="a").json()["items"]
+    assert {k["id"] for k in listed} == ({own["id"], other["id"]} if role == "owner" else {own["id"]})
+    assert {k["id"] for k in env.admin.get("/keys", team="a").json()["items"]} == {own["id"], other["id"]}
+    for key in listed:
+        assert key["team_name"] == "A" and key["team_slug"] == "a"
+        assert key["created_by_user_id"] and key["creator_username"]
+        assert key["expires_at"] and "key" not in key and "token_hash" not in key
+    revoked = caller.delete(f"/keys/{other['id']}")
+    assert revoked.status_code == (204 if role == "owner" else 403)
+    assert caller.delete(f"/keys/{own['id']}").status_code == 204
+    assert env.key(own["key"]).get("/corpora").status_code == 401
+
+
+@pytest.mark.parametrize("role", ["viewer", "editor", "owner"])
+def test_mint_scope_cannot_exceed_creator_role(env: Env, role: str) -> None:
+    team = env.create_team("a")
+    caller = env.onboard("member", team["id"], role)
+    full = caller.post("/keys", team="a", json={"name": "full", "scope": "full"})
+    assert full.status_code == (403 if role == "viewer" else 201)
+    assert caller.post("/keys", team="a", json={"name": "admin", "scope": "admin"}).status_code == 422
+    _mint(caller, "a", "read")
+
+
+def test_key_whoami_exposes_identity_expiry_and_changing_role_cap(env: Env) -> None:
+    team = env.create_team("a")
+    editor = env.onboard("editor", team["id"], "editor")
+    key = _mint(editor, "a", "full", expires_at=after(DAY))
+    caller = env.key(key["key"])
+    before = caller.get("/auth/whoami").json()
+    assert before == {
+        "kind": "key",
+        "scope": "full",
+        "effective_scope": "full",
+        "role_cap": "editor",
+        "key_id": key["id"],
+        "key_name": key["name"],
+        "expires_at": after(DAY),
+        "team_id": team["id"],
+        "team_name": "A",
+        "team_slug": "a",
+    }
+    assert env.admin.put(f"/teams/{team['id']}/members/editor", json={"role": "viewer"}).status_code == 200
+    narrowed = caller.get("/auth/whoami").json()
+    assert narrowed == {**before, "role_cap": "viewer", "effective_scope": "read"}
+    denied = caller.post("/corpora", json={"name": "no"})
+    assert denied.status_code == 403 and denied.json()["error"]["code"] == "forbidden"
+    session = editor.get("/auth/whoami", team="a").json()
+    assert session["user"]["username"] == "editor" and session["role_cap"] == "viewer"
+    assert session["team_id"] == team["id"] and session["effective_scope"] == "read"
+    assert "key_id" not in session
+    assert editor.get("/auth/whoami").json()["user"]["memberships"][0]["role"] == "viewer"
+
+
+@pytest.mark.parametrize("path", ["/corpora", "/auth/whoami", "/teams"])
+def test_key_team_header_conflict_does_not_disclose_team_existence(env: Env, path: str) -> None:
+    env.create_team("a")
+    env.create_team("b")
+    caller = env.key(_mint(env.admin, "a")["key"])
+    foreign = caller.get(path, team="b")
+    missing = caller.get(path, team="missing")
+    assert foreign.status_code == missing.status_code == 400
+    assert foreign.content == missing.content
+    assert foreign.json()["error"]["code"] == "team_conflict"
+    assert caller.get(path, team="a").status_code == 200
+
+
+def test_resource_header_conflict_and_foreign_corpus_are_hidden(env: Env) -> None:
+    a, b = env.create_team("a"), env.create_team("b")
+    own = env.admin.post("/corpora", team="a", json={"name": "own"}).json()["id"]
+    foreign = env.admin.post("/corpora", team="b", json={"name": "foreign"}).json()["id"]
+    caller = env.key(_mint(env.admin, a["id"])["key"])
+    assert caller.get(f"/corpora/{own}", team="b").json()["error"]["code"] == "team_conflict"
+    hidden = caller.get(f"/corpora/{foreign}")
+    env.ctx.db.execute("DELETE FROM corpora WHERE id = ?", (foreign,))
+    absent = caller.get(f"/corpora/{foreign}")
+    assert hidden.status_code == absent.status_code == 404
+    assert hidden.content == absent.content
+    assert [t["id"] for t in caller.get("/teams").json()["items"]] == [a["id"]]
+    assert b["id"] not in caller.get("/teams").text
+
+
+@pytest.mark.parametrize("action", ["disable", "remove_local", "remove_idp"])
+def test_creator_revocation_kills_keys_on_the_next_call(env: Env, action: str) -> None:
+    team = env.create_team("a")
+    owner = env.onboard("owner", team["id"], "owner")
+    member = env.onboard("member", team["id"], "editor")
+    user_id = member.get("/auth/me").json()["id"]
+    key = _mint(member, "a", "full")
+    caller = env.key(key["key"])
+    assert caller.get("/corpora").status_code == 200
+    if action == "disable":
+        assert env.admin.patch(f"/users/{user_id}", json={"status": "disabled"}).status_code == 200
+    else:
+        from ragcentre.teams import remove_member
+
+        if action == "remove_idp":
+            env.ctx.db.execute("UPDATE team_memberships SET source = 'idp' WHERE user_id = ?", (user_id,))
+        remove_member(env.ctx.db, team["id"], user_id, source="idp" if action == "remove_idp" else "local")
+    assert caller.get("/corpora").status_code == 401
+    assert caller.get("/auth/whoami").json()["error"]["message"] == "This key is unknown or was revoked."
+    assert key["id"] not in owner.get("/keys", team="a").text

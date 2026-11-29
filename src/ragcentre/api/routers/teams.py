@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from ragcentre import audit
 from ragcentre.api import authz
+from ragcentre.api.capabilities import Capability
 from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.api.principal import Principal
@@ -37,8 +38,13 @@ def _not_found(team_id: str) -> NotFound:
 
 
 @router.get("/teams", response_model=api.Page[api.Team])
-def get_teams(params: PageParams = Depends(page_params), ctx: AppContext = Depends(get_ctx)) -> api.Page[api.Team]:
-    teams = list_teams(ctx.db)
+def get_teams(
+    params: PageParams = Depends(page_params),
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> api.Page[api.Team]:
+    allowed = authz.teams_with(ctx, principal, Capability.CORPUS_READ)
+    teams = [t for t in list_teams(ctx.db) if allowed is None or t["id"] in allowed]
     part, next_cursor = params.page(teams)
     return api.Page[api.Team](items=[_out(t) for t in part], next_cursor=next_cursor)
 

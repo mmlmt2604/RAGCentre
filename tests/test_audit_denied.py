@@ -44,8 +44,8 @@ def test_a_viewer_who_cannot_write_is_recorded_with_the_attempted_teams_id(audit
         ("b_owner", lambda s: ("GET", "/v1/corpora", "a"), 404, "not_found", "a"),
         ("key_b_full", lambda s: ("GET", "/v1/corpora", "a"), 400, "team_conflict", "a"),
         ("key_b_full", lambda s: ("GET", f"/v1/corpora/{s.ids['corpus_id']}", None), 404, "not_found", "a"),
-        ("key_a_read", lambda s: ("PATCH", f"/v1/corpora/{s.ids['corpus_id']}", None), 403, "read_only_token", None),
-        ("a_owner", lambda s: ("GET", "/v1/teams", None), 403, "forbidden", None),
+        ("key_a_read", lambda s: ("PATCH", f"/v1/corpora/{s.ids['corpus_id']}", None), 403, "forbidden", None),
+        ("a_owner", lambda s: ("POST", "/v1/teams", None), 403, "forbidden", None),
         ("a_owner", lambda s: ("GET", "/v1/corpora", "no-such-team"), 404, "not_found", None),
         ("a_viewer", lambda s: ("POST", "/v1/keys", "a"), 403, "forbidden", "a"),
         ("nobody", lambda s: ("GET", f"/v1/corpora/{s.ids['corpus_id']}", None), 404, "not_found", "a"),
@@ -58,7 +58,7 @@ def test_denied_calls_are_recorded_by_cause(
     scene = make_scene(w, "a", run=False)
     method, path, header_team = build(scene)
     before = mark(w)
-    r = w.call(who, method, path, team=header_team, json={"name": "x", "scope": "read"})
+    r = w.call(who, method, path, team=header_team, json={"name": "x", "scope": "full"})
     assert r.status_code == status, r.text
     row = one_row(w, before)
     assert row["action"] == "denied" and row["outcome"] == outcome, row

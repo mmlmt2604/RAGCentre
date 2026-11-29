@@ -296,8 +296,8 @@ CASES: tuple[Case, ...] = (
     # the team's collections: the caller names the team in the header
     Case("GET", "/v1/corpora", VIEWER, _none, kind="collection"),
     Case("POST", "/v1/corpora", EDITOR, lambda s: {"json": {"name": uniq("corpus")}}, kind="collection"),
-    Case("GET", "/v1/keys", OWNER, _none, kind="collection"),
-    Case("POST", "/v1/keys", OWNER, lambda s: {"json": {"name": uniq("key"), "scope": "read"}}, kind="collection"),
+    Case("GET", "/v1/keys", VIEWER, _none, kind="collection"),
+    Case("POST", "/v1/keys", VIEWER, lambda s: {"json": {"name": uniq("key"), "scope": "read"}}, kind="collection"),
     Case("DELETE", "/v1/keys/{key_id}", OWNER, _none),
     # providers belong to the platform until teams own them
     Case("GET", "/v1/providers", ADMIN, _none, kind="provider"),
@@ -325,7 +325,7 @@ CASES: tuple[Case, ...] = (
     # the platform
     Case("POST", "/v1/admin/gc", ADMIN, _none, kind="platform"),
     Case("POST", "/v1/admin/cache/clear", ADMIN, lambda s: {"json": {"transforms": True}}, kind="platform"),
-    Case("GET", "/v1/teams", ADMIN, _none, kind="platform"),
+    Case("GET", "/v1/teams", VIEWER, _none, kind="team-list"),
     Case("POST", "/v1/teams", ADMIN, lambda s: {"json": {"name": uniq("T")}}, kind="platform"),
     Case("GET", "/v1/teams/{team_id}", ADMIN, _none, kind="platform"),
     Case("PATCH", "/v1/teams/{team_id}", ADMIN, lambda s: {"json": {"name": uniq("Renamed")}}, kind="platform"),
@@ -385,6 +385,8 @@ def expect(who: str, case: Case) -> tuple[int | None, str | None]:
     """
     if who in {"anonymous", "key_unknown"}:
         return 401, "unauthorized"
+    if case.kind == "team-list":
+        return None, None
     if who.startswith("key_"):
         return _expect_key(who, case)
     if case.kind == "platform":
@@ -401,10 +403,10 @@ def _expect_key(who: str, case: Case) -> tuple[int | None, str | None]:
     scope = who.rsplit("_", 1)[1]
     own = who.startswith("key_a")
     if scope == "read" and (case.method, case.template) not in READ:
-        return 403, "read_only_token"
+        return 403, "forbidden"
     if (case.method, case.template) in SESSION_ONLY:
-        return 401, "unauthorized"  # keys never manage keys
-    if case.kind == "platform" or case.kind == "provider":
+        return 403, "forbidden"  # keys never manage keys
+    if case.kind in {"platform", "provider"} or case.needs > EDITOR:
         return 403, "forbidden"
     if not own:
         return (400, "team_conflict") if case.kind == "collection" else (404, "not_found")
@@ -684,7 +686,7 @@ def test_a_key_is_pinned_to_its_team(world: World) -> None:
     assert foreign.json()["error"]["message"] == absent.json()["error"]["message"]
 
 
-def test_a_key_with_no_team_is_denied_everywhere(world: World, scenes: dict[str, Scene]) -> None:
+def test_an_unknown_key_is_denied_everywhere(world: World, scenes: dict[str, Scene]) -> None:
     ids = scenes["a"].ids
     for method, path in (
         ("GET", "/v1/corpora"),
@@ -694,11 +696,8 @@ def test_a_key_with_no_team_is_denied_everywhere(world: World, scenes: dict[str,
         ("GET", "/v1/auth/whoami"),
     ):
         r = world.call("key_unknown", method, path, json={"query": "x"} if method == "POST" else None)
-        if path == "/v1/auth/whoami":
-            assert r.json() == {"scope": "none", "kind": "none"}, r.text
-        else:
-            assert r.status_code == 401, (path, r.status_code)
-            assert r.json()["error"]["message"] == "This key is unknown or was revoked."
+        assert r.status_code == 401, (path, r.status_code)
+        assert r.json()["error"]["message"] == "This key is unknown or was revoked."
 
 
 def test_keys_created_over_the_api_belong_to_the_header_team(world: World) -> None:
@@ -711,6 +710,12 @@ def test_keys_created_over_the_api_belong_to_the_header_team(world: World) -> No
     assert who == {
         "scope": "full",
         "kind": "key",
+        "key_id": made.json()["id"],
+        "key_name": made.json()["name"],
+        "expires_at": made.json()["expires_at"],
+        "role_cap": "owner",
+        "effective_scope": "full",
+        "team_slug": "a",
         "team_id": world.teams["a"]["id"],
         "team_name": world.ctx.db.scalar("SELECT name FROM teams WHERE id = ?", (world.teams["a"]["id"],)),
     }
@@ -756,7 +761,7 @@ def test_a_demotion_applies_on_the_next_call(world: World, scenes: dict[str, Sce
     corpus = scenes["a"].ids["corpus_id"]
     assert world.call(name, "POST", "/v1/keys", team="a", json={"name": uniq("k"), "scope": "read"}).status_code == 201
     set_role(world.ctx, world.teams["a"]["id"], world.users[name], "editor")
-    assert world.call(name, "POST", "/v1/keys", team="a", json={"name": uniq("k"), "scope": "read"}).status_code == 403
+    assert world.call(name, "POST", "/v1/keys", team="a", json={"name": uniq("k"), "scope": "read"}).status_code == 201
     assert world.call(name, "PATCH", f"/v1/corpora/{corpus}", json={"name": uniq("r")}).status_code == 200
     set_role(world.ctx, world.teams["a"]["id"], world.users[name], "viewer")
     denied = world.call(name, "PATCH", f"/v1/corpora/{corpus}", json={"name": uniq("r")})

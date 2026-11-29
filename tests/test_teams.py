@@ -344,7 +344,7 @@ def test_patch_rejects_bad_values_and_unknown_teams(client: TestClient) -> None:
     assert client.get(url).json()["slug"] == "alpha"
 
 
-def test_team_routes_are_closed_to_every_key(client: TestClient) -> None:
+def test_keys_list_only_their_team_and_cannot_create_teams(client: TestClient) -> None:
     session = client.post(
         "/v1/auth/setup",
         json={"username": "alice", "password": PASSWORD, "team_name": "main"},
@@ -356,9 +356,12 @@ def test_team_routes_are_closed_to_every_key(client: TestClient) -> None:
     }
     anonymous = TestClient(client.app)
     assert client.get("/v1/teams").status_code == 200  # the signed-in platform administrator
-    assert anonymous.get("/v1/teams", headers={"Authorization": f"Bearer {keys['read']}"}).status_code == 403
-    full = anonymous.get("/v1/teams", headers={"Authorization": f"Bearer {keys['full']}"})
-    assert (full.status_code, full.json()["error"]["code"]) == (403, "forbidden")
+    for key in keys.values():
+        auth = {"Authorization": f"Bearer {key}"}
+        teams = anonymous.get("/v1/teams", headers=auth)
+        assert teams.status_code == 200
+        assert [t["slug"] for t in teams.json()["items"]] == ["main"]
+        assert anonymous.post("/v1/teams", json={"name": "no"}, headers=auth).status_code == 403
     assert anonymous.get("/v1/teams").status_code == 401
 
 

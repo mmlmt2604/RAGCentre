@@ -140,6 +140,8 @@ def test_the_retired_token_variable_changes_nothing(tmp_path: Path, monkeypatch:
             assert client.get("/v1/health").json()["auth_required"] is True
             assert client.get("/v1/corpora").status_code == 401
             assert client.get("/v1/corpora", headers=retired).status_code == 401
-            assert client.get("/v1/auth/whoami", headers=retired).json() == {"scope": "none", "kind": "none"}
+            identity = client.get("/v1/auth/whoami", headers=retired)
+            assert identity.status_code == 401
+            assert identity.json()["error"]["message"] == "This key is unknown or was revoked."
     finally:
         ctx.close()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from ragcentre.api.capabilities import highest_role
 from ragcentre.db.connection import Database
@@ -208,14 +208,16 @@ def set_member_role(db: Database, team_id: str, user_id: str, role: str) -> str:
     return change
 
 
-def remove_member(db: Database, team_id: str, user_id: str) -> list[dict[str, Any]]:
-    """Remove a user's local membership. A user left with no membership in the team also loses the API keys they
-    made for it, in the same transaction; those are returned. ``NotFound`` when there is no local membership;
+def remove_member(
+    db: Database, team_id: str, user_id: str, *, source: Literal["local", "idp"] = "local"
+) -> list[dict[str, Any]]:
+    """Remove a membership source. A user left with no membership in the team also loses the API keys they
+    made for it, in the same transaction; those are returned. ``NotFound`` when there is no such membership;
     removing the last owner is refused (``Conflict``)."""
     with db.write() as conn:
         owners_before = active_owner_count(conn, team_id)
         removed = conn.execute(
-            "DELETE FROM team_memberships WHERE team_id = ? AND user_id = ? AND source = 'local'", (team_id, user_id)
+            "DELETE FROM team_memberships WHERE team_id = ? AND user_id = ? AND source = ?", (team_id, user_id, source)
         ).rowcount
         if removed == 0:
             raise NotFound("That user is not a member of this team.")

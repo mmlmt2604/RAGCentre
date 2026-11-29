@@ -49,7 +49,8 @@ _DEFAULT_ACTIONS: Final = {
     Capability.CORPUS_WRITE: "change corpora, documents, pipelines and evaluations",
     Capability.PROVIDERS_MANAGE: "manage providers",
     Capability.MEMBERS_MANAGE: "manage members",
-    Capability.KEYS_MANAGE: "manage API keys",
+    Capability.KEYS_MANAGE: "manage other members' API keys",
+    Capability.KEYS_OWN: "manage personal API keys",
     Capability.AUDIT_READ: "read the audit log",
     Capability.TEAMS_MANAGE: "manage teams",
     Capability.SHARED_PROVIDERS_MANAGE: "manage shared providers",
@@ -303,22 +304,18 @@ def require_chunk(ctx: AppContext, principal: Principal, chunk_id: str, *, messa
     return _require(ctx, principal, team_of_chunk(ctx, chunk_id), message or f"Chunk {chunk_id} was not found.")
 
 
-def require_key(ctx: AppContext, principal: Principal, key_id: str) -> str | None:
-    """The team of an API key the caller may manage, or ``None`` for a key tied to no team.
-
-    Such a key (minted before keys had teams) is refused everywhere, so only an administrator may still
-    reach it, to remove it. Anyone else gets the same ``NotFound`` as for a key that does not exist.
-    """
+def require_key(ctx: AppContext, principal: Principal, key_id: str) -> str:
+    """A member may revoke their own key. Owners and administrators may revoke anyone's in the team."""
     message = f"Key {key_id} was not found."
     key = ctx.accounts.get_key(key_id)
     if key is None:
         raise NotFound(message)
-    if key["team_id"] is None:
-        if not (principal.platform_admin or _is_open(ctx, principal)):
-            _deny(principal, None)
-            raise NotFound(message)
-        return None
-    return _require(ctx, principal, key["team_id"], message)
+    team_id = _require(ctx, principal, key["team_id"], message)
+    if key["created_by_user_id"] != principal.user_id:
+        access = access_in(ctx, principal, team_id)
+        assert access is not None
+        authorize(principal, access, Capability.KEYS_MANAGE)
+    return team_id
 
 
 def require_provider(ctx: AppContext, principal: Principal, provider_id: str, *, message: str | None = None) -> None:

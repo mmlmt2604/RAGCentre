@@ -5,12 +5,14 @@ from __future__ import annotations
 import ipaddress
 import threading
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Depends, Request, Response
 
 from ragcentre import audit
 from ragcentre.accounts import SESSION_COOKIE, normalize_username
+from ragcentre.api import authz
+from ragcentre.api.capabilities import Capability
 from ragcentre.api.deps import get_ctx, get_principal, require_session
 from ragcentre.api.principal import Principal
 from ragcentre.audit import Action, Actor, Outcome, Target, TargetType
@@ -81,14 +83,30 @@ def auth_config(ctx: AppContext = Depends(get_ctx)) -> api.AuthConfig:
 
 
 @router.get("/auth/whoami", response_model=api.WhoAmI, response_model_exclude_none=True)
-def whoami(ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)) -> api.WhoAmI:
-    team = ctx.db.one("SELECT id, name FROM teams WHERE id = ?", (principal.team_id,)) if principal.team_id else None
-    return api.WhoAmI(
-        scope=principal.scope,
-        kind=principal.kind,
-        team_id=team["id"] if team is not None else None,
-        team_name=team["name"] if team is not None else None,
-    )
+def whoami(
+    request: Request, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.WhoAmI:
+    result = api.WhoAmI(scope=principal.scope, kind=principal.kind)
+    selector = request.headers.get(authz.TEAM_HEADER)
+    if principal.kind == "key" or (principal.kind == "session" and selector):
+        team = authz.resolve_team(ctx, principal, selector)
+        assert team is not None
+        access = authz.access_in(ctx, principal, team["id"])
+        assert access is not None
+        result.team_id, result.team_name, result.team_slug = team["id"], team["name"], team["slug"]
+        result.effective_scope = "full" if Capability.CORPUS_WRITE in access.capabilities else "read"
+        if principal.kind == "key":
+            key = principal.request_cache["key"]
+            result.key_id, result.key_name, result.expires_at = key["id"], key["name"], key["expires_at"]
+            result.role_cap = key["role_cap"]
+        else:
+            result.role_cap = "platform_admin" if principal.platform_admin else cast(api.RoleCap, access.role)
+    if principal.kind == "session":
+        assert principal.user_id is not None
+        user = ctx.accounts.user(principal.user_id)
+        assert user is not None
+        result.user = _me(ctx, user)
+    return result
 
 
 @router.post("/auth/setup", response_model=api.AuthSession, status_code=201)

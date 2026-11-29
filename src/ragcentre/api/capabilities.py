@@ -19,6 +19,7 @@ class Capability(StrEnum):
     PROVIDERS_MANAGE = "providers:manage"
     MEMBERS_MANAGE = "members:manage"
     KEYS_MANAGE = "keys:manage"
+    KEYS_OWN = "keys:own"  # a session may create, list and revoke its own team keys
     AUDIT_READ = "audit:read"
     TEAMS_MANAGE = "teams:manage"
     SHARED_PROVIDERS_MANAGE = "shared_providers:manage"
@@ -27,7 +28,8 @@ class Capability(StrEnum):
 
 
 _C = Capability
-_VIEWER: Final = frozenset({_C.CORPUS_READ, _C.QUERY})
+_READ: Final = frozenset({_C.CORPUS_READ, _C.QUERY})
+_VIEWER: Final = _READ | {_C.KEYS_OWN}
 _EDITOR: Final = _VIEWER | {_C.CORPUS_WRITE}
 _OWNER: Final = _EDITOR | {_C.PROVIDERS_MANAGE, _C.MEMBERS_MANAGE, _C.KEYS_MANAGE, _C.AUDIT_READ}
 
@@ -37,7 +39,7 @@ PLATFORM_ADMIN: Final = frozenset(Capability)
 
 ROLE_CAPABILITIES: Final[dict[str, frozenset[Capability]]] = {"viewer": _VIEWER, "editor": _EDITOR, "owner": _OWNER}
 # An API key never holds providers:manage, members:manage or keys:manage, whatever its scope.
-KEY_CAPABILITIES: Final[dict[str, frozenset[Capability]]] = {"read": _VIEWER, "full": _EDITOR}
+KEY_CAPABILITIES: Final[dict[str, frozenset[Capability]]] = {"read": _READ, "full": _READ | {_C.CORPUS_WRITE}}
 
 ROLE_RANK: Final = {"viewer": 0, "editor": 1, "owner": 2}
 

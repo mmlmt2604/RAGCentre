@@ -28,6 +28,8 @@ PUBLIC = {
     ("POST", "/v1/auth/setup-link/{token}"),
 }
 READ = {
+    ("GET", "/v1/provider-types"),
+    ("GET", "/v1/teams"),
     ("GET", "/v1/corpora"),
     ("GET", "/v1/corpora/{corpus_id}"),
     ("GET", "/v1/corpora/{corpus_id}/documents"),
@@ -53,7 +55,6 @@ SESSION_ONLY = {
 FULL_ONLY = {
     ("POST", "/v1/admin/gc"),
     ("POST", "/v1/admin/cache/clear"),
-    ("GET", "/v1/provider-types"),
     ("GET", "/v1/providers"),
     ("POST", "/v1/providers"),
     ("GET", "/v1/providers/{provider_id}"),
@@ -62,7 +63,6 @@ FULL_ONLY = {
     ("POST", "/v1/providers/{provider_id}/test"),
     ("PUT", "/v1/providers/{provider_id}/secrets/{key}"),
     ("DELETE", "/v1/providers/{provider_id}/secrets/{key}"),
-    ("GET", "/v1/teams"),
     ("POST", "/v1/teams"),
     ("GET", "/v1/teams/{team_id}"),
     ("PATCH", "/v1/teams/{team_id}"),
@@ -154,7 +154,7 @@ def snapshot(ctx: AppContext) -> dict[str, list[tuple[Any, ...]]]:
     result["api_keys"] = [
         tuple(row)
         for row in ctx.db.all(
-            "SELECT id, name, scope, token_hash, team_id, created_by_user_id, created_at FROM api_keys ORDER BY rowid"
+            "SELECT id, name, scope, token_hash, team_id, created_by_user_id, expires_at, created_at FROM api_keys ORDER BY rowid"
         )
     ]
     return result
@@ -210,7 +210,7 @@ def test_route_permission_denials(
     expected = 403 if credential.startswith("read") else 401
     assert response.status_code == expected, (credential, method, path, response.status_code)
     if method != "HEAD":
-        assert response.json()["error"]["code"] == ("read_only_token" if expected == 403 else "unauthorized")
+        assert response.json()["error"]["code"] == ("forbidden" if expected == 403 else "unauthorized")
     assert snapshot(ctx) == before, "Denied requests must not mutate business resources"
 
 
@@ -228,7 +228,7 @@ def test_bearer_cannot_manage_browser_credentials(
             headers={"Authorization": f"Bearer {secrets[credential]}"},
             json={},
         )
-    assert response.status_code == 401
+    assert response.status_code == (403 if path.startswith("/v1/keys") else 401)
     assert snapshot(ctx) == before
 
 

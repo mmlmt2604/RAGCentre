@@ -903,12 +903,21 @@ class AuthConfig(ResponseModel):
     setup_allowed: bool
 
 
+RoleCap = Literal["viewer", "editor", "owner", "platform_admin"]
+
+
 class WhoAmI(ResponseModel):
     scope: Literal["full", "read", "none"]
     kind: Literal["key", "session", "none"]
-    # A key's team; unset for a session, which acts in a team per request.
     team_id: str | None = None
     team_name: str | None = None
+    team_slug: str | None = None
+    key_id: str | None = None
+    key_name: str | None = None
+    expires_at: str | None = None
+    role_cap: RoleCap | None = None
+    effective_scope: Literal["full", "read"] | None = None
+    user: Me | None = None
 
 
 class Membership(ResponseModel):
@@ -1031,19 +1040,22 @@ class AuthSession(ResponseModel):
 class ApiKeyCreate(RequestModel):
     name: str
     scope: Literal["read", "full"]
-
-
-class ApiKeyCreated(ResponseModel):
-    id: str
-    name: str
-    scope: Literal["read", "full"]
-    key: str
-    created_at: str
+    expires_at: str | None = None  # ISO-8601 with timezone; defaults to 90 days, at most 365 days
 
 
 class ApiKey(ResponseModel):
     id: str
     name: str
     scope: Literal["read", "full"]
+    team_id: str
+    team_name: str
+    team_slug: str
+    created_by_user_id: str
+    creator_username: str
+    expires_at: str
     created_at: str
     last_used_at: str | None
+
+
+class ApiKeyCreated(ApiKey):
+    key: str

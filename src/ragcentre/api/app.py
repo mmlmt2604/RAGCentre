@@ -18,7 +18,7 @@ from starlette.websockets import WebSocketClose
 
 from ragcentre import __version__, audit
 from ragcentre.api import authz
-from ragcentre.api.capabilities import PLATFORM_ONLY
+from ragcentre.api.capabilities import KEY_CAPABILITIES, PLATFORM_ONLY
 from ragcentre.api.policy import POLICY, WEBSOCKET, Policy, PolicyTable, RoutePolicy
 from ragcentre.api.principal import NONE, READ, Principal, csrf_valid, resolve_principal
 from ragcentre.api.proxy import TrustedProxies
@@ -143,9 +143,8 @@ class RequestGuard:
             return None
         return self.policy.lookup(method, path)
 
-    @staticmethod
     def _refusal(
-        principal: Principal, entry: RoutePolicy | None, headers: Headers
+        self, principal: Principal, entry: RoutePolicy | None, headers: Headers
     ) -> tuple[JSONResponse, audit.Outcome | None] | None:
         """The refusal for a credential-level problem and the audit outcome of a denial, or ``None`` when the
         request may continue. An unauthenticated refusal has no outcome: it is not audited."""
@@ -168,18 +167,37 @@ class RequestGuard:
         if (
             principal.kind == "key"
             and principal.scope == READ
-            and not (entry is not None and entry.policy is Policy.READ)
+            and not (entry is not None and entry.policy in {Policy.READ, Policy.PUBLIC})
         ):
-            response = error_response(
-                403, ErrorCode.READ_ONLY_TOKEN.value, "This key can read but cannot access this route."
-            )
-            return response, audit.Outcome.READ_ONLY_KEY
+            response = error_response(403, ErrorCode.FORBIDDEN.value, "This key can read but cannot access this route.")
+            return response, audit.Outcome.FORBIDDEN
+        if (
+            principal.kind == "key"
+            and entry is not None
+            and entry.capability is not None
+            and entry.capability not in KEY_CAPABILITIES[principal.scope]
+        ):
+            error = authz.forbidden(None, entry.capability, principal, entry.action)
+            return error_response(error.http_status, error.error_code.value, error.message), audit.Outcome.FORBIDDEN
         if entry is not None and entry.capability in PLATFORM_ONLY and not principal.platform_admin:
             error = authz.forbidden(None, entry.capability, principal, entry.action)
             return (
                 error_response(error.http_status, error.error_code.value, error.message),
                 audit.Outcome.FORBIDDEN,
             )
+        selector = headers.get(authz.TEAM_HEADER, "").strip()
+        if principal.kind == "key" and selector:
+            team = self.ctx.db.one("SELECT slug FROM teams WHERE id = ?", (principal.team_id,))
+            if team is None or selector not in (principal.team_id, team["slug"]):
+                from ragcentre.teams import find_team
+
+                named = find_team(self.ctx.db, selector)
+                principal.request_cache["denied_team"] = named["id"] if named is not None else None
+                return error_response(
+                    400,
+                    ErrorCode.TEAM_CONFLICT.value,
+                    f"This key belongs to one team. The {authz.TEAM_HEADER} header names a different team, so leave it out.",
+                ), audit.Outcome.TEAM_CONFLICT
         return None
 
     async def _websocket(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -238,14 +256,19 @@ class RequestGuard:
 
         if not public and not self.ctx.accounts.has_accounts():
             principal.request_cache["open"] = principal.kind == "none"  # first run: nothing to protect yet
-        elif not public:
+        elif not public or (path == "/v1/auth/whoami" and headers.get("authorization")):
             refusal = self._refusal(principal, entry, headers)
             if refusal is not None:
                 denied, outcome = refusal
                 await denied(scope, receive, send)
                 if outcome is not None:
                     await run_in_threadpool(
-                        audit.record_denied, self.ctx, principal, outcome, team_id=None, route=entry
+                        audit.record_denied,
+                        self.ctx,
+                        principal,
+                        outcome,
+                        team_id=principal.request_cache.get("denied_team"),
+                        route=entry,
                     )
                 return
 
