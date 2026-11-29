@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -25,6 +26,7 @@ from test_m7_retrieval import drain
 def test_provider_secret_follows_destination_and_active_lease(
     ctx: AppContext, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    ctx.settings = replace(ctx.settings, egress_allow=("localhost", "embedder.test"))
     provider = ctx.providers.create("scoped", "embedder", "openai_compatible", {"base_url": EMBEDDER_URL, "model": "m"})
     path = f"/v1/providers/{provider.id}"
     name = "RAGCENTRE_PROVIDER_TEST"

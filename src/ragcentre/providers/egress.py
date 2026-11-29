@@ -32,7 +32,7 @@ def _allowed_address(host: str, address: str, allow: tuple[str, ...]) -> bool:
         ip = ip.ipv4_mapped
     if ip.is_link_local or str(ip) in _METADATA_ADDRESSES:
         return False
-    if not allow or host.lower().rstrip(".") in allow:
+    if host.lower().rstrip(".") in allow:
         return True
     for entry in allow:
         try:
@@ -40,7 +40,7 @@ def _allowed_address(host: str, address: str, allow: tuple[str, ...]) -> bool:
                 return True
         except ValueError:
             continue  # The entry is a hostname.
-    return False
+    return not allow and ip.is_global and not ip.is_multicast
 
 
 def _addresses(host: str, port: int, allow: tuple[str, ...]) -> list[str]:
@@ -73,7 +73,8 @@ def validate_destination(config: Mapping[str, Any], allow: tuple[str, ...]) -> N
                         raise ValueError("Unresolved destination is outside the allowlist.") from None
         except ValueError:
             raise ValidationFailed(
-                f"Provider configuration field {field} has an invalid or blocked destination."
+                f"Provider configuration field {field} has an invalid or blocked destination. "
+                "Ask a platform administrator to allowlist an internal service with RAGCENTRE_EGRESS_ALLOW."
             ) from None
 
 

@@ -80,3 +80,42 @@ def test_team_owners_create_and_manage_only_their_own_providers(audit_world: Wor
     assert set(result.json()) == {"ok", "outcome", "message"}
     assert result.json() == {"ok": True, "outcome": "other", "message": "Provider check passed."}
     assert w.call("a_owner", "DELETE", path).status_code == 204
+
+
+def test_team_checks_hide_upstream_details_and_equate_refusal_with_timeout(audit_world: World, monkeypatch) -> None:
+    import httpx
+
+    w = audit_world
+    failures = [
+        (401, "rejected_credentials"),
+        (403, "rejected_credentials"),
+        (500, "other"),
+        (httpx.ConnectError("refused at secret endpoint"), "unreachable"),
+        (httpx.ReadTimeout("timed out at secret endpoint"), "unreachable"),
+    ]
+    responses = []
+    for index, (failure, outcome) in enumerate(failures):
+
+        def reply(request, failure=failure):
+            if isinstance(failure, Exception):
+                raise failure
+            return httpx.Response(failure, json={"error": "secret-upstream-text", "version": "secret-version"})
+
+        monkeypatch.setattr(
+            w.ctx, "http_client_factory", lambda **kw: httpx.Client(transport=httpx.MockTransport(reply), **kw)
+        )
+        row = w.ctx.providers.create(
+            f"check-failure-{index}",
+            "embedder",
+            "openai_compatible",
+            {"base_url": "http://provider.test", "model": "m"},
+            team_id=w.teams["a"]["id"],
+        )
+        result = w.call("a_owner", "POST", f"/v1/providers/{row.id}/test").json()
+        assert result == {
+            "ok": False,
+            "outcome": outcome,
+            "message": "Provider check failed. Check the configuration or ask a platform administrator.",
+        }
+        responses.append(result)
+    assert responses[-1] == responses[-2]

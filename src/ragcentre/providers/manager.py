@@ -767,8 +767,16 @@ class ProviderManager:
                         errors = [f.message for f in store_report.findings if f.level == "error"]
                         result["message"] = redact("; ".join(errors))[:500]
         except ExecutionError as exc:
+            result["outcome"] = (
+                "rejected_credentials"
+                if exc.upstream_status in (401, 403)
+                else "unreachable"
+                if exc.upstream_code in ("timeout", "unreachable")
+                else "other"
+            )
             result["message"] = redact(exc.message)
         except ValidationFailed as exc:
+            result["outcome"] = "unreachable"
             result["message"] = exc.message
         except Exception as exc:
             result["message"] = f"Provider check failed ({type(exc).__name__})."
