@@ -1,0 +1,383 @@
+"""The audit log: who did what in a team, and how many queries it ran.
+
+``record`` is the only way a row enters ``audit_events``. Its signature has no place for free text: an
+action comes from the registry below, a target is a typed id, an outcome is a fixed code, and the actor
+and team are ids. A value that does not fit its shape (a password, a key, a query, a file name) is
+refused, logged without its value, and never stored. A failed write is logged and swallowed: the audit
+log must never change what a request answers.
+
+Queries are counted per team, hour and kind of caller (``count_query``), not logged.
+
+To audit a new action, add a member to ``Action`` and an entry to ``REGISTRY``. A new kind of target
+needs a member of ``TargetType`` and a pattern in ``_TARGET_ID``.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any, Final
+
+from ragcentre.timeutil import after, now_iso
+
+if TYPE_CHECKING:
+    from ragcentre.api.principal import Principal
+    from ragcentre.context import AppContext
+
+log = logging.getLogger("ragcentre.audit")
+
+
+class Action(StrEnum):
+    AUTH_LOGIN = "auth.login"
+    AUTH_LOGIN_FAILED = "auth.login_failed"
+    AUTH_LOGOUT = "auth.logout"
+    AUTH_PASSWORD_CHANGE = "auth.password_change"
+    KEY_CREATE = "key.create"
+    KEY_REVOKE = "key.revoke"
+    PROVIDER_CREATE = "provider.create"
+    PROVIDER_UPDATE = "provider.update"
+    PROVIDER_DELETE = "provider.delete"
+    PROVIDER_SECRET_SET = "provider.secret_set"
+    PROVIDER_SECRET_DELETE = "provider.secret_delete"
+    CORPUS_CREATE = "corpus.create"
+    CORPUS_UPDATE = "corpus.update"
+    DOCUMENT_DELETE = "document.delete"
+    PIPELINE_CREATE = "pipeline.create"
+    PIPELINE_ARCHIVE = "pipeline.archive"
+    PIPELINE_RETRY_FAILED = "pipeline.retry_failed"
+    NODE_RUN_RETRY = "node_run.retry"
+    EVAL_DATASET_DELETE = "eval_dataset.delete"
+    EVAL_RUN_CREATE = "eval_run.create"
+    TEAM_CREATE = "team.create"
+    TEAM_UPDATE = "team.update"
+    TEAM_ARCHIVE = "team.archive"
+    TEAM_UNARCHIVE = "team.unarchive"
+    SYSTEM_GC = "system.gc"
+    SYSTEM_CACHE_CLEAR = "system.cache_clear"
+    DENIED = "denied"
+
+
+class TargetType(StrEnum):
+    USER = "user"
+    KEY = "key"
+    PROVIDER = "provider"
+    CORPUS = "corpus"
+    DOCUMENT = "document"
+    PIPELINE = "pipeline"
+    NODE_RUN = "node_run"
+    EVAL_DATASET = "eval_dataset"
+    EVAL_RUN = "eval_run"
+    TEAM = "team"
+    ROUTE = "route"  # a route of the policy table, for a denied call: "METHOD template"
+
+
+class Outcome(StrEnum):
+    OK = "ok"
+    INVALID_CREDENTIALS = "invalid_credentials"
+    # A denied call: the code of the refusal the caller received.
+    FORBIDDEN = "forbidden"
+    NOT_FOUND = "not_found"
+    TEAM_CONFLICT = "team_conflict"
+    TEAM_ARCHIVED = "team_archived"
+    READ_ONLY_KEY = "read_only_token"
+
+
+class ActorKind(StrEnum):
+    SESSION = "session"
+    KEY = "key"
+    ANONYMOUS = "anonymous"
+
+
+@dataclass(frozen=True, slots=True)
+class ActionSpec:
+    target: TargetType | None = None  # the one kind of target the action may name
+    outcomes: frozenset[Outcome] = frozenset({Outcome.OK})
+    default: Outcome = Outcome.OK
+    capped: bool = False  # recorded at most ``audit_denied_per_minute`` times a minute per actor
+
+
+_DENIALS: Final = frozenset(
+    {Outcome.FORBIDDEN, Outcome.NOT_FOUND, Outcome.TEAM_CONFLICT, Outcome.TEAM_ARCHIVED, Outcome.READ_ONLY_KEY}
+)
+_T = TargetType
+
+REGISTRY: Final[dict[Action, ActionSpec]] = {
+    Action.AUTH_LOGIN: ActionSpec(),
+    Action.AUTH_LOGIN_FAILED: ActionSpec(
+        _T.USER, frozenset({Outcome.INVALID_CREDENTIALS}), Outcome.INVALID_CREDENTIALS, capped=True
+    ),
+    Action.AUTH_LOGOUT: ActionSpec(),
+    Action.AUTH_PASSWORD_CHANGE: ActionSpec(_T.USER),
+    Action.KEY_CREATE: ActionSpec(_T.KEY),
+    Action.KEY_REVOKE: ActionSpec(_T.KEY),
+    Action.PROVIDER_CREATE: ActionSpec(_T.PROVIDER),
+    Action.PROVIDER_UPDATE: ActionSpec(_T.PROVIDER),
+    Action.PROVIDER_DELETE: ActionSpec(_T.PROVIDER),
+    Action.PROVIDER_SECRET_SET: ActionSpec(_T.PROVIDER),
+    Action.PROVIDER_SECRET_DELETE: ActionSpec(_T.PROVIDER),
+    Action.CORPUS_CREATE: ActionSpec(_T.CORPUS),
+    Action.CORPUS_UPDATE: ActionSpec(_T.CORPUS),
+    Action.DOCUMENT_DELETE: ActionSpec(_T.DOCUMENT),
+    Action.PIPELINE_CREATE: ActionSpec(_T.PIPELINE),
+    Action.PIPELINE_ARCHIVE: ActionSpec(_T.PIPELINE),
+    Action.PIPELINE_RETRY_FAILED: ActionSpec(_T.PIPELINE),
+    Action.NODE_RUN_RETRY: ActionSpec(_T.NODE_RUN),
+    Action.EVAL_DATASET_DELETE: ActionSpec(_T.EVAL_DATASET),
+    Action.EVAL_RUN_CREATE: ActionSpec(_T.EVAL_RUN),
+    Action.TEAM_CREATE: ActionSpec(_T.TEAM),
+    Action.TEAM_UPDATE: ActionSpec(_T.TEAM),
+    Action.TEAM_ARCHIVE: ActionSpec(_T.TEAM),
+    Action.TEAM_UNARCHIVE: ActionSpec(_T.TEAM),
+    Action.SYSTEM_GC: ActionSpec(),
+    Action.SYSTEM_CACHE_CLEAR: ActionSpec(),
+    Action.DENIED: ActionSpec(_T.ROUTE, _DENIALS, Outcome.FORBIDDEN, capped=True),
+}
+
+# Every stored id is one the application generated: a UUID, a counter, or a slug. A password, a key, a
+# hash or any text a person typed is none of these.
+_UUID: Final = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_ID: Final = re.compile(rf"(?:{_UUID}|[0-9]{{1,18}}|[a-z][a-z0-9-]{{0,39}})")
+_TARGET_ID: Final[dict[TargetType, re.Pattern[str]]] = {kind: _ID for kind in TargetType if kind is not _T.ROUTE}
+
+
+class UnknownAction(ValueError):
+    """The action is not in the registry."""
+
+
+class Refused(ValueError):
+    """A value does not have the shape the audit log stores. The message never contains the value."""
+
+
+def spec_for(action: object) -> ActionSpec:
+    try:
+        return REGISTRY[Action(action)]  # type: ignore[arg-type]
+    except (ValueError, KeyError):
+        raise UnknownAction("That action is not in the audit registry.") from None
+
+
+def _known_routes() -> frozenset[str]:
+    from ragcentre.api.policy import ROUTES
+
+    return frozenset(f"{r.method} {r.template}" for r in ROUTES)
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    """What an action acted on: a kind and an id the application generated (or, for a denied call, a route
+    of the policy table)."""
+
+    kind: TargetType
+    id: str
+
+    def __post_init__(self) -> None:
+        if self.kind is _T.ROUTE:
+            ok = isinstance(self.id, str) and self.id in _known_routes()
+        else:
+            ok = isinstance(self.id, str) and _TARGET_ID[self.kind].fullmatch(self.id) is not None
+        if not ok:
+            raise Refused(f"A {self.kind.value} target must be an id the application generated.")
+
+
+@dataclass(frozen=True, slots=True)
+class Actor:
+    kind: ActorKind
+    id: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.kind is ActorKind.ANONYMOUS) != (self.id is None):
+            raise Refused("A session or key actor has an id and an anonymous one has none.")
+        if self.id is not None and _ID.fullmatch(self.id) is None:
+            raise Refused("An actor id must be an id the application generated.")
+
+    @classmethod
+    def session(cls, user_id: str) -> Actor:
+        return cls(ActorKind.SESSION, user_id)
+
+    @classmethod
+    def key(cls, key_id: str) -> Actor:
+        return cls(ActorKind.KEY, key_id)
+
+    @classmethod
+    def anonymous(cls) -> Actor:
+        return cls(ActorKind.ANONYMOUS)
+
+    @classmethod
+    def of(cls, principal: Principal) -> Actor:
+        if principal.kind == "session" and principal.user_id is not None:
+            return cls.session(principal.user_id)
+        if principal.kind == "key" and principal.key_id is not None:
+            return cls.key(principal.key_id)
+        return cls.anonymous()
+
+
+class RateWindow:
+    """At most ``limit`` events per key in any ``window`` seconds (a sliding window, so a burst across a
+    minute boundary cannot double the cap)."""
+
+    def __init__(self, window: float = 60.0, clock: Callable[[], float] = time.monotonic) -> None:
+        self.window = window
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._events: dict[tuple[Any, ...], deque[float]] = {}
+        self.dropped = 0
+
+    def allow(self, key: tuple[Any, ...], limit: int) -> bool:
+        now = self.clock()
+        with self._lock:
+            if len(self._events) > 4096:
+                self._events = {k: v for k, v in self._events.items() if v and now - v[-1] < self.window}
+            events = self._events.setdefault(key, deque())
+            while events and now - events[0] >= self.window:
+                events.popleft()
+            if len(events) >= limit:
+                self.dropped += 1
+                return False
+            events.append(now)
+            return True
+
+
+@dataclass
+class AuditLog:
+    """Per-process state of the audit log: the cap on denied rows."""
+
+    denied: RateWindow = field(default_factory=RateWindow)
+
+
+def record(
+    ctx: AppContext,
+    actor: Actor,
+    action: Action,
+    *,
+    team_id: str | None = None,
+    target: Target | None = None,
+    outcome: Outcome | None = None,
+) -> bool:
+    """Write one audit row. Returns whether a row was written; never raises.
+
+    ``team_id`` is the team the event belongs to, or ``None`` for an event that belongs to none (those
+    are visible to platform administrators only).
+    """
+    try:
+        spec = spec_for(action)
+        outcome = spec.default if outcome is None else Outcome(outcome)
+        if outcome not in spec.outcomes:
+            raise Refused("That outcome is not allowed for the action.")
+        if target is not None and target.kind is not spec.target:
+            raise Refused("That target kind is not allowed for the action.")
+        if team_id is not None and _ID.fullmatch(team_id) is None:
+            raise Refused("A team id must be an id the application generated.")
+        if spec.capped and not ctx.audit.denied.allow(
+            (action, actor.kind, actor.id), ctx.settings.audit_denied_per_minute
+        ):
+            return False
+        ctx.db.execute(
+            "INSERT INTO audit_events (at, actor_kind, actor_id, team_id, action, target_type, target_id, outcome) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                now_iso(),
+                actor.kind.value,
+                actor.id,
+                team_id,
+                Action(action).value,
+                target.kind.value if target is not None else None,
+                target.id if target is not None else None,
+                outcome.value,
+            ),
+        )
+        return True
+    except Exception as exc:
+        # The type and the action name only: a refused value must not reach the log either.
+        log.warning("audit write failed", extra={"error": type(exc).__name__, "action": str(action)[:64]})
+        return False
+
+
+def route_target(method: str, template: str) -> Target | None:
+    """A denied call's target, or ``None`` when the route is not in the policy table."""
+    try:
+        return Target(TargetType.ROUTE, f"{method} {template}")
+    except Refused:
+        return None
+
+
+# ---- query counters -------------------------------------------------------------------------
+
+
+def count_query(ctx: AppContext, team_id: str, principal_kind: str) -> None:
+    """Add one query to the team's count for this hour. Never raises."""
+    try:
+        if principal_kind not in ("session", "key"):
+            return
+        ctx.db.execute(
+            "INSERT INTO team_query_counts (team_id, hour, principal_kind, count) VALUES (?, ?, ?, 1) "
+            "ON CONFLICT (team_id, hour, principal_kind) DO UPDATE SET count = count + 1",
+            (team_id, now_iso()[:13], principal_kind),
+        )
+    except Exception as exc:
+        log.warning("query count failed", extra={"error": type(exc).__name__})
+
+
+# ---- retention ------------------------------------------------------------------------------
+
+# A row's size is its columns' bytes plus a fixed allowance for the row header, rowid and index entries.
+_ROW_OVERHEAD: Final = 96
+_EVENT_SIZE: Final = (
+    f"({_ROW_OVERHEAD} + length(at) + length(actor_kind) + coalesce(length(actor_id), 0) + "
+    "coalesce(length(team_id), 0) + length(action) + coalesce(length(target_type), 0) + "
+    "coalesce(length(target_id), 0) + length(outcome))"
+)
+_COUNT_SIZE: Final = f"({_ROW_OVERHEAD} + length(team_id) + length(hour) + length(principal_kind) + 8)"
+
+
+@dataclass(frozen=True)
+class Purged:
+    events: int = 0
+    counters: int = 0
+
+
+def stored_bytes(ctx: AppContext) -> int:
+    """The audit tables' size by the measure the cap uses."""
+    events = ctx.db.scalar(f"SELECT coalesce(SUM({_EVENT_SIZE}), 0) FROM audit_events")
+    counters = ctx.db.scalar(f"SELECT coalesce(SUM({_COUNT_SIZE}), 0) FROM team_query_counts")
+    return int(events) + int(counters)
+
+
+def purge(ctx: AppContext, *, dry_run: bool = False) -> Purged:
+    """Apply the retention settings: age first, then the size cap, oldest rows first."""
+    s = ctx.settings
+    event_cutoff = after(-s.audit_retention_days * 86400)
+    hour_cutoff = after(-s.audit_counter_retention_days * 86400)[:13]
+    with ctx.db.write() as conn:
+        events = conn.execute("SELECT COUNT(*) FROM audit_events WHERE at < ?", (event_cutoff,)).fetchone()[0]
+        counters = conn.execute("SELECT COUNT(*) FROM team_query_counts WHERE hour < ?", (hour_cutoff,)).fetchone()[0]
+        if dry_run:
+            return Purged(int(events), int(counters))
+        conn.execute("DELETE FROM audit_events WHERE at < ?", (event_cutoff,))
+        conn.execute("DELETE FROM team_query_counts WHERE hour < ?", (hour_cutoff,))
+        counter_bytes = int(
+            conn.execute(f"SELECT coalesce(SUM({_COUNT_SIZE}), 0) FROM team_query_counts").fetchone()[0]
+        )
+        # Keep the newest events whose sizes fit what the counters leave of the cap.
+        keep_from = conn.execute(
+            f"SELECT MIN(id) FROM (SELECT id, SUM({_EVENT_SIZE}) OVER (ORDER BY id DESC) AS total FROM audit_events) "
+            "WHERE total <= ?",
+            (max(s.audit_max_bytes - counter_bytes, 0),),
+        ).fetchone()[0]
+        if keep_from is None:
+            events += conn.execute("DELETE FROM audit_events").rowcount
+        else:
+            events += conn.execute("DELETE FROM audit_events WHERE id < ?", (keep_from,)).rowcount
+        # Only if the counters alone exceed the cap: drop their oldest hours.
+        while counter_bytes > s.audit_max_bytes:
+            counters += conn.execute(
+                "DELETE FROM team_query_counts WHERE hour = (SELECT MIN(hour) FROM team_query_counts)"
+            ).rowcount
+            counter_bytes = int(
+                conn.execute(f"SELECT coalesce(SUM({_COUNT_SIZE}), 0) FROM team_query_counts").fetchone()[0]
+            )
+    return Purged(int(events), int(counters))

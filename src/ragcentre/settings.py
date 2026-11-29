@@ -47,6 +47,14 @@ class Settings:
     # Allow first-run account setup from a non-loopback bind. Off by default so an exposed host is
     # never claimed by whoever visits it first.
     allow_remote_setup: bool = False
+    # Audit log retention and volume. Rows older than ``audit_retention_days`` and counters older than
+    # ``audit_counter_retention_days`` are purged by garbage collection, then the oldest rows go until the
+    # audit tables fit ``audit_max_bytes``. A principal's denied calls are recorded at most
+    # ``audit_denied_per_minute`` times a minute, so a client probing the API cannot fill the database.
+    audit_retention_days: int = 180
+    audit_counter_retention_days: int = 365
+    audit_max_bytes: int = 1024 * 1024 * 1024
+    audit_denied_per_minute: int = 30
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -68,6 +76,10 @@ class Settings:
                 if part.strip()
             ),
             allow_remote_setup=e.get("RAGCENTRE_ALLOW_REMOTE_SETUP", "").strip().lower() in ("1", "true", "yes"),
+            audit_retention_days=_int(e, "RAGCENTRE_AUDIT_RETENTION_DAYS", 180),
+            audit_counter_retention_days=_int(e, "RAGCENTRE_AUDIT_COUNTER_RETENTION_DAYS", 365),
+            audit_max_bytes=_int(e, "RAGCENTRE_AUDIT_MAX_MB", 1024) * 1024 * 1024,
+            audit_denied_per_minute=_int(e, "RAGCENTRE_AUDIT_DENIED_PER_MINUTE", 30),
             max_upload_mb=_int(e, "RAGCENTRE_MAX_UPLOAD_MB", 200),
             max_attempts=_int(e, "RAGCENTRE_MAX_ATTEMPTS", 5),
             discovery_urls=e.get("RAGCENTRE_DISCOVERY_URLS") or "auto",

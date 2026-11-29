@@ -1,4 +1,4 @@
--- Accounts, browser sessions, named API keys and team memberships.
+-- Accounts, browser sessions, named API keys, team memberships and the audit log.
 -- `users.is_platform_admin` has no default: every insert says explicitly whether the user is an administrator.
 -- Platform administrators hold no memberships; they reach every team through the capability map.
 -- `api_keys.team_id` is NULL only for a key minted before keys were tied to a team; such a key is refused everywhere.
@@ -55,3 +55,29 @@ CREATE TABLE team_memberships (
   PRIMARY KEY (team_id, user_id, source)
 );
 CREATE INDEX team_memberships_user ON team_memberships (user_id);
+
+-- Who did what. Rows hold ids and fixed codes only: no credential, query text or content (ragcentre.audit
+-- builds every row and refuses anything else). `team_id` is NULL for an event that belongs to no team (a login,
+-- a platform action, a denied call whose resource does not resolve); only platform administrators read those.
+CREATE TABLE audit_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  actor_kind TEXT NOT NULL CHECK (actor_kind IN ('session', 'key', 'anonymous')),
+  actor_id TEXT,
+  team_id TEXT,
+  action TEXT NOT NULL,
+  target_type TEXT,
+  target_id TEXT,
+  outcome TEXT NOT NULL
+);
+CREATE INDEX audit_events_team_at ON audit_events (team_id, at);
+CREATE INDEX audit_events_at ON audit_events (at);
+
+-- Queries are counted, not logged: one row per team, hour (UTC, `YYYY-MM-DDTHH`) and kind of caller.
+CREATE TABLE team_query_counts (
+  team_id TEXT NOT NULL,
+  hour TEXT NOT NULL,
+  principal_kind TEXT NOT NULL CHECK (principal_kind IN ('session', 'key')),
+  count INTEGER NOT NULL,
+  PRIMARY KEY (team_id, hour, principal_kind)
+) WITHOUT ROWID;

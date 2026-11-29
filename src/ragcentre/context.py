@@ -24,6 +24,7 @@ from ragcentre.settings import Settings
 
 if TYPE_CHECKING:
     from ragcentre.accounts.service import Accounts
+    from ragcentre.audit import AuditLog
     from ragcentre.blobs import BlobStore
     from ragcentre.embedding_service import EmbeddingService
     from ragcentre.llm_service import LlmService
@@ -160,6 +161,13 @@ class AppContext:
         from ragcentre.accounts.service import Accounts
 
         result: Accounts = self._service("accounts", lambda: Accounts(self))
+        return result
+
+    @property
+    def audit(self) -> AuditLog:
+        from ragcentre.audit import AuditLog
+
+        result: AuditLog = self._service("audit", AuditLog)
         return result
 
     def pipeline_status(self, pipeline_id: str) -> Any:
