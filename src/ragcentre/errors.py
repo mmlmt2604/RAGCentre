@@ -146,6 +146,10 @@ class RateLimited(RagError):
     status = 429
 
 
+SESSION_ENDED = "Your session ended. Sign in again."
+ACCOUNT_DISABLED = "This account is disabled. Ask an administrator."
+
+
 class SessionExpired(RagError):
     """The session is known to the server but past its idle or absolute limit."""
 
@@ -157,7 +161,7 @@ class UserDisabled(RagError):
     """A signed-in user's account was disabled. Only a caller whose session exists is told."""
 
     code = ErrorCode.USER_DISABLED
-    status = 403
+    status = 401
 
 
 class SetupLinkExpired(RagError):

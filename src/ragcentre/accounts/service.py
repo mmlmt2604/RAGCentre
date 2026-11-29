@@ -11,8 +11,9 @@ transactional, database-backed logic.
 from __future__ import annotations
 
 import secrets
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
+from ragcentre import timeutil
 from ragcentre.accounts.passwords import (
     hash_password,
     normalize_username,
@@ -23,14 +24,25 @@ from ragcentre.accounts.passwords import (
 from ragcentre.errors import Conflict, InvalidCredentials, NotFound, ValidationFailed
 from ragcentre.hashing import new_id, sha256_text
 from ragcentre.teams import clean_name, ensure_team, slugify
-from ragcentre.timeutil import after, now_iso
+from ragcentre.timeutil import after, iso, now_iso
 
 if TYPE_CHECKING:
     from ragcentre.context import AppContext
 
 SESSION_COOKIE = "ragcentre_session"
-SESSION_LIFETIME_SECONDS = 30 * 24 * 3600  # 30 days, absolute; no idle timeout in single-user mode.
 KEY_LAST_USED_THROTTLE_SECONDS = 60
+# ``last_seen_at`` is written at most this often per session, so a busy session does not write on every request.
+SESSION_TOUCH_SECONDS = 60
+# An ended session stays in the table this long, so its owner is told it ended instead of "sign in" out of nowhere.
+SESSION_RETAIN_SECONDS = 24 * 3600
+
+
+class SessionLookup(NamedTuple):
+    """The outcome of resolving a session cookie. ``problem`` is set only for a session the server knows:
+    one past its idle or absolute limit, or one whose user was disabled. An unknown token has neither."""
+
+    session: dict[str, Any] | None
+    problem: Literal["expired", "disabled"] | None = None
 
 
 class AccountIdentity(TypedDict):
@@ -177,11 +189,21 @@ class Accounts:
         """Issue a session only while the verified credential version is still current and active."""
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
+        settings = self.ctx.settings
+        start = timeutil.utcnow()
         now = now_iso()
         with self.ctx.db.write() as conn:
             user = conn.execute("SELECT status, auth_version FROM users WHERE id = ?", (user_id,)).fetchone()
             if user is None or user["status"] != "active" or user["auth_version"] != expected_auth_version:
                 raise InvalidCredentials("Wrong username or password.")
+            # Sessions that ended a while ago are of no use to anyone: drop them while the write lock is held.
+            conn.execute(
+                "DELETE FROM user_sessions WHERE expires_at < ? OR last_seen_at < ?",
+                (
+                    after(-SESSION_RETAIN_SECONDS, start),
+                    after(-(settings.session_idle_seconds + SESSION_RETAIN_SECONDS), start),
+                ),
+            )
             conn.execute(
                 "INSERT INTO user_sessions (id, user_id, token_hash, auth_version, csrf_secret, created_at, "
                 "last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -193,31 +215,46 @@ class Accounts:
                     csrf,
                     now,
                     now,
-                    after(SESSION_LIFETIME_SECONDS),
+                    after(settings.session_absolute_seconds, start),
                 ),
             )
         return token, csrf
 
-    def session_for(self, token: str) -> dict[str, Any] | None:
-        """Resolve a valid session from its raw token. ``None`` when unknown, expired, or the user's
-        ``auth_version`` no longer matches (password change/disable invalidates sessions)."""
+    def resolve_session(self, token: str) -> SessionLookup:
+        """Resolve a session from its raw token, applying its idle and absolute limits.
+
+        An unknown token, or one whose ``auth_version`` no longer matches the user's (a password change
+        invalidates sessions), is just ``SessionLookup(None)``. A known session past a limit is ``expired``
+        and one whose user was disabled is ``disabled``. A live session's ``last_seen_at`` moves forward at
+        most once every ``SESSION_TOUCH_SECONDS``: the idle limit is therefore exact to about a minute.
+        """
         row = self.ctx.db.one(
-            "SELECT s.id, s.user_id, s.csrf_secret, s.auth_version, s.expires_at, u.status, u.is_platform_admin, "
-            "u.auth_version AS user_auth_version FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+            "SELECT s.id, s.user_id, s.csrf_secret, s.auth_version, s.last_seen_at, s.expires_at, u.status, "
+            "u.is_platform_admin, u.auth_version AS user_auth_version "
+            "FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
             (sha256_text(token),),
         )
-        if row is None:
-            return None
-        if row["expires_at"] < now_iso():
-            return None
-        if row["status"] != "active" or row["auth_version"] != row["user_auth_version"]:
-            return None
-        return {
-            "user_id": row["user_id"],
-            "csrf_secret": row["csrf_secret"],
-            "session_id": row["id"],
-            "is_platform_admin": bool(row["is_platform_admin"]),
-        }
+        if row is None or row["auth_version"] != row["user_auth_version"]:
+            return SessionLookup(None)
+        now = timeutil.utcnow()
+        if row["expires_at"] <= iso(now) or row["last_seen_at"] < after(-self.ctx.settings.session_idle_seconds, now):
+            return SessionLookup(None, "expired")
+        if row["status"] != "active":
+            return SessionLookup(None, "disabled")
+        if row["last_seen_at"] < after(-SESSION_TOUCH_SECONDS, now):
+            self.ctx.db.execute("UPDATE user_sessions SET last_seen_at = ? WHERE id = ?", (iso(now), row["id"]))
+        return SessionLookup(
+            {
+                "user_id": row["user_id"],
+                "csrf_secret": row["csrf_secret"],
+                "session_id": row["id"],
+                "is_platform_admin": bool(row["is_platform_admin"]),
+            }
+        )
+
+    def session_for(self, token: str) -> dict[str, Any] | None:
+        """A live session from its raw token, or ``None`` when it is unknown, ended or its user is disabled."""
+        return self.resolve_session(token).session
 
     def revoke_session(self, token: str) -> None:
         self.ctx.db.execute("DELETE FROM user_sessions WHERE token_hash = ?", (sha256_text(token),))

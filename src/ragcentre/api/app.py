@@ -24,7 +24,15 @@ from ragcentre.api.principal import NONE, READ, Principal, csrf_valid, resolve_p
 from ragcentre.api.routers import ROUTERS
 from ragcentre.api.ui import UiApp, is_api_path
 from ragcentre.context import AppContext
-from ragcentre.errors import ErrorCode, Forbidden, RagError, TeamArchived, TeamConflict
+from ragcentre.errors import (
+    ACCOUNT_DISABLED,
+    SESSION_ENDED,
+    ErrorCode,
+    Forbidden,
+    RagError,
+    TeamArchived,
+    TeamConflict,
+)
 from ragcentre.logs import redact
 
 log = logging.getLogger("ragcentre.api")
@@ -141,6 +149,11 @@ class RequestGuard:
         """The refusal for a credential-level problem and the audit outcome of a denial, or ``None`` when the
         request may continue. An unauthenticated refusal has no outcome: it is not audited."""
         if principal.scope == NONE:
+            problem = principal.request_cache.get("session_problem")
+            if problem == "expired":
+                return error_response(401, ErrorCode.SESSION_EXPIRED.value, SESSION_ENDED), None
+            if problem == "disabled":
+                return error_response(401, ErrorCode.USER_DISABLED.value, ACCOUNT_DISABLED), None
             if headers.get("authorization", "").lower().startswith("bearer "):
                 response = error_response(401, ErrorCode.UNAUTHORIZED.value, "This key is unknown or was revoked.")
             else:

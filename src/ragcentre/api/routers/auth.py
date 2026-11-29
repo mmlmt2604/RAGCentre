@@ -22,8 +22,6 @@ from ragcentre.teams import memberships_of
 
 router = APIRouter(tags=["auth"])
 
-SESSION_MAX_AGE_SECONDS = 30 * 24 * 3600
-
 
 class _Limiter:
     """A small process-local fixed-window limiter for login attempts."""
@@ -87,7 +85,7 @@ def _setup_allowed(ctx: AppContext) -> bool:
         return host.lower() == "localhost"
 
 
-def _set_session_cookie(response: Response, request: Request, token: str) -> None:
+def _set_session_cookie(ctx: AppContext, response: Response, request: Request, token: str) -> None:
     response.set_cookie(
         SESSION_COOKIE,
         token,
@@ -95,7 +93,7 @@ def _set_session_cookie(response: Response, request: Request, token: str) -> Non
         samesite="lax",
         path="/",
         secure=request.url.scheme == "https",
-        max_age=SESSION_MAX_AGE_SECONDS,
+        max_age=ctx.settings.session_absolute_seconds,
     )
 
 
@@ -131,7 +129,7 @@ def setup(
         raise SetupUnavailable("First-run setup is unavailable on this bind; run 'ragcentre account init' locally.")
     user = ctx.accounts.create_account(body.username, body.display_name, body.password, team_name=body.team_name)
     token, csrf = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
-    _set_session_cookie(response, request, token)
+    _set_session_cookie(ctx, response, request, token)
     return api.AuthSession(csrf=csrf, user=_me(ctx, user))
 
 
@@ -162,7 +160,7 @@ def login(
     for key in keys:
         _limiter.reset(key)
     audit.record(ctx, Actor.session(user["id"]), Action.AUTH_LOGIN)
-    _set_session_cookie(response, request, token)
+    _set_session_cookie(ctx, response, request, token)
     return api.AuthSession(csrf=csrf, user=_me(ctx, user))
 
 

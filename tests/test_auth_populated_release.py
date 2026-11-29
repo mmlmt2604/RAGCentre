@@ -92,7 +92,7 @@ def test_session_cookie_attributes(ctx: AppContext, scheme: str, secure: bool) -
         assert response.status_code == 201
         cookie = response.headers["set-cookie"].lower()
         assert "httponly" in cookie and "samesite=lax" in cookie and "path=/" in cookie
-        assert "max-age=2592000" in cookie and "domain=" not in cookie
+        assert "max-age=604800" in cookie and "domain=" not in cookie
         assert ("; secure" in cookie) is secure
         assert browser.get("/v1/auth/me").status_code == 200
 

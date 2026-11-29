@@ -97,7 +97,8 @@ def resolve_principal(ctx: AppContext, headers: Headers) -> Principal:
         return anonymous()
     token = _session_token(headers)
     if token is not None:
-        session = ctx.accounts.session_for(token)
+        lookup = ctx.accounts.resolve_session(token)
+        session = lookup.session
         if session is not None:
             admin = session["is_platform_admin"]
             memberships = {} if admin else memberships_of(ctx.db, session["user_id"])
@@ -111,6 +112,11 @@ def resolve_principal(ctx: AppContext, headers: Headers) -> Principal:
             )
             principal.request_cache["memberships"] = memberships
             return principal
+        # A session the server knows but will not honour: the guard says why instead of "sign in".
+        guest = anonymous()
+        if lookup.problem is not None:
+            guest.request_cache["session_problem"] = lookup.problem
+        return guest
     return anonymous()
 
 
