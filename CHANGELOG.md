@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Add an audit log. Team owners read who did what in their team at `GET /v1/teams/{id}/audit` (newest first,
+  filterable by `action`, `actor_id`, `actor_kind`, `since` and `until`), and platform administrators read every
+  team's events, and the ones that belong to no team, at `GET /v1/audit`. It records sign-ins and failed
+  sign-ins, sign-out, password changes, key, provider, provider secret, corpus, document, pipeline, evaluation
+  and team changes (archiving included), manual retries and evaluation runs, maintenance, and authenticated
+  calls that authorization refused (403, a 404 for another team's resource, `team_conflict`, archived team).
+  A row holds an actor id, a team id, an action, a typed target id and an outcome; it never holds a password,
+  key, provider secret, query or document text. Refused calls are recorded at most
+  `RAGCENTRE_AUDIT_DENIED_PER_MINUTE` (30) times a minute per caller, and calls with no credential are not
+  recorded. Queries are not logged: `GET /v1/teams/{id}/query-counts` gives per-hour counts by session or key.
+  Rows older than `RAGCENTRE_AUDIT_RETENTION_DAYS` (180) and counts older than
+  `RAGCENTRE_AUDIT_COUNTER_RETENTION_DAYS` (365) are purged at startup, hourly while a worker is idle, and by
+  `POST /v1/admin/gc`; the oldest rows go first when the tables pass `RAGCENTRE_AUDIT_MAX_MB` (1024). The GC
+  report gains `audit_event_count` and `audit_counter_count`. This changes the initial database migration:
+  recreate a data directory made by an earlier build.
 - Add teams. A corpus belongs to one team, and corpus names are unique within a team, so two teams can
   each have a corpus called `docs`. First-run setup and `ragcentre account init` (or `--team-name`) ask for
   the first team's name. Platform administrators manage teams with `GET/POST /v1/teams` and

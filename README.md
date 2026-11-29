@@ -200,6 +200,17 @@ Run `ragcentre COMMAND --help` for details.
 | `RAGCENTRE_MAX_UPLOAD_MB` | `200` | Request body size limit, including multipart overhead |
 | `RAGCENTRE_MAX_ATTEMPTS` | `5` | Attempts before a retryable failure becomes permanent |
 | `RAGCENTRE_LOG_LEVEL` | `INFO` | JSON logs on standard error |
+| `RAGCENTRE_AUDIT_RETENTION_DAYS` | `180` | Audit log rows older than this are purged |
+| `RAGCENTRE_AUDIT_COUNTER_RETENTION_DAYS` | `365` | Per-hour query counts older than this are purged |
+| `RAGCENTRE_AUDIT_MAX_MB` | `1024` | Size cap on the audit tables; the oldest rows go first |
+| `RAGCENTRE_AUDIT_DENIED_PER_MINUTE` | `30` | Refused calls and failed logins recorded per caller per minute; the rest are dropped |
+
+The audit log records who did what in a team (sign-ins, key, provider, corpus, document, pipeline and team
+changes, manual retries and evaluation runs, and calls that authorization refused), never a password, key,
+secret, query or document text. Queries are counted per team, hour and kind of caller, not logged. Owners read
+their team's log at `GET /v1/teams/{id}/audit` and the counts at `GET /v1/teams/{id}/query-counts`; platform
+administrators read everything at `GET /v1/audit`. Retention runs when the server starts, hourly while a worker
+is idle, and on every `POST /admin/gc` that is not a dry run (a dry run reports what it would purge).
 
 ## Security upgrade
 
