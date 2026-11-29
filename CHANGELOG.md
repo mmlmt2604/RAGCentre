@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Add users and setup links. The first account is still created by first-run setup or `ragcentre account init`;
+  further users are created by platform administrators with `POST /v1/users` (or `ragcentre account create-user`),
+  which returns a one-time setup link (72 hours by default, `RAGCENTRE_SETUP_LINK_HOURS`) that sets the password,
+  grants the team and role it carries, and signs the person in. `GET /v1/users`, `GET` and `PATCH /v1/users/{id}`
+  list, rename, disable and re-enable users; disabling ends their sessions and revokes their keys in one
+  transaction. `POST /v1/users/{id}/setup-link` replaces an unused link. Team owners manage members at
+  `/v1/teams/{id}/members`, find people at `/v1/teams/{id}/member-candidates`, and a team never loses its last
+  owner. Removing a member revokes the keys they made for the team. New audit actions: `user.create`,
+  `user.update`, `user.disable`, `user.enable`, `setup_link.create`, `setup_link.redeem`, `setup_link.failed`,
+  `membership.set`, `membership.remove`. This changes the initial database migration: recreate a data directory
+  made by an earlier build.
+- Browser sessions end after 8 hours idle or 7 days (`RAGCENTRE_SESSION_IDLE_SECONDS`,
+  `RAGCENTRE_SESSION_ABSOLUTE_SECONDS`), and a person whose session ended is told so (`session_expired`,
+  `user_disabled`). The hard lockout after failed sign-ins is replaced by a progressive delay per name and
+  address, and `RAGCENTRE_TRUSTED_PROXIES` names the proxies whose forwarded address and scheme are believed.
+  The session cookie is `Secure` on HTTPS or with `RAGCENTRE_COOKIE_SECURE`, and its lifetime is now 7 days.
 - Add an audit log. Team owners read who did what in their team at `GET /v1/teams/{id}/audit` (newest first,
   filterable by `action`, `actor_id`, `actor_kind`, `since` and `until`), and platform administrators read every
   team's events, and the ones that belong to no team, at `GET /v1/audit`. It records sign-ins and failed

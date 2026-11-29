@@ -204,6 +204,11 @@ Run `ragcentre COMMAND --help` for details.
 | `RAGCENTRE_AUDIT_COUNTER_RETENTION_DAYS` | `365` | Per-hour query counts older than this are purged |
 | `RAGCENTRE_AUDIT_MAX_MB` | `1024` | Size cap on the audit tables; the oldest rows go first |
 | `RAGCENTRE_AUDIT_DENIED_PER_MINUTE` | `30` | Refused calls and failed logins recorded per caller per minute; the rest are dropped |
+| `RAGCENTRE_SESSION_IDLE_SECONDS` | `28800` | A browser session ends after this long without a request (8 hours) |
+| `RAGCENTRE_SESSION_ABSOLUTE_SECONDS` | `604800` | A browser session ends this long after sign-in, however active (7 days) |
+| `RAGCENTRE_SETUP_LINK_HOURS` | `72` | How long a setup link works |
+| `RAGCENTRE_TRUSTED_PROXIES` | unset | Comma-separated IPs or networks of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed |
+| `RAGCENTRE_COOKIE_SECURE` | unset | Set the session cookie `Secure` even over plain HTTP (it is always `Secure` on HTTPS) |
 
 The audit log records who did what in a team (sign-ins, key, provider, corpus, document, pipeline and team
 changes, manual retries and evaluation runs, and calls that authorization refused), never a password, key,
@@ -211,6 +216,28 @@ secret, query or document text. Queries are counted per team, hour and kind of c
 their team's log at `GET /v1/teams/{id}/audit` and the counts at `GET /v1/teams/{id}/query-counts`; platform
 administrators read everything at `GET /v1/audit`. Retention runs when the server starts, hourly while a worker
 is idle, and on every `POST /admin/gc` that is not a dry run (a dry run reports what it would purge).
+
+## Users and teams
+
+The first account is created by first-run setup or `ragcentre account init`, and is a platform administrator.
+Everyone else is created by a platform administrator, who gets back a one-time setup link: `POST /v1/users`
+(username, display name, and optionally a team and role) or `ragcentre account create-user`. Whoever opens the
+link chooses a password, joins the team with the role it carries, and is signed in. A link works once, expires
+after `RAGCENTRE_SETUP_LINK_HOURS`, is stored only as a hash, and is replaced by a new one issued with
+`POST /v1/users/{id}/setup-link` or `ragcentre account setup-link <username>`. An expired link says so; an
+unknown, used or replaced one gives the same answer as a made-up one. There is no public registration.
+
+Owners of a team manage its members at `GET /v1/teams/{id}/members`, `PUT` and `DELETE`
+`/v1/teams/{id}/members/{username}`, and find people to add with `GET /v1/teams/{id}/member-candidates?q=` (at least
+3 characters, rate-limited, username and display name only). A team always keeps an owner. Removing someone
+revokes the API keys they made for that team, and their access ends on their next call. Disabling a user
+(`PATCH /v1/users/{id}` with `{"status": "disabled"}`) ends their sessions and revokes their keys at once;
+enabling them again restores the sign-in, not the keys. `ragcentre team members <team>` lists a team's members.
+
+Repeated failed sign-ins slow down: after a few misses for one name from one address, or many from one address,
+each further attempt from that client waits 1 to 5 seconds. Nobody is locked out, and the right password from
+another address is not delayed by someone else's guesses. Behind a reverse proxy list its address in
+`RAGCENTRE_TRUSTED_PROXIES`, or every visitor shares the proxy's address.
 
 ## Security upgrade
 
