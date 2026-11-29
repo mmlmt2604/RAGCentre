@@ -1159,6 +1159,123 @@ def team_create(
     _emit(team, lambda: typer.echo(f"Created team {team['slug']} ({team['id']})."))
 
 
+@team_app.command("limits")
+def team_limits(
+    team: Annotated[str, typer.Argument(help="Team slug or id.")],
+    ingest_concurrency: Annotated[
+        int | None,
+        typer.Option(
+            "--ingest-concurrency", min=0, max=1000, help="Runs the team may have running at once; 0 pauses ingestion."
+        ),
+    ] = None,
+    use_default: Annotated[
+        bool, typer.Option("--default", help="Follow RAGCENTRE_TEAM_INGEST_CONCURRENCY again (no own cap).")
+    ] = False,
+) -> None:
+    """Show, or set, a team's ingest concurrency cap. Works on the data directory directly, like 'account init'."""
+    from ragcentre import audit, quotas
+    from ragcentre.audit import Action, Actor, Target, TargetType
+    from ragcentre.context import open_context
+    from ragcentre.errors import RagError
+
+    if ingest_concurrency is not None and use_default:
+        _fail("Give --ingest-concurrency or --default, not both.")
+    ctx = open_context(_settings())
+    try:
+        found = ctx.accounts.team_ref(team)
+        if found is None:
+            _fail(f"No team {team!r} exists.")
+        if ingest_concurrency is not None or use_default:
+            quotas.set_ingest_concurrency(ctx.db, found["id"], ingest_concurrency)
+            audit.record(
+                ctx,
+                Actor.anonymous(),
+                Action.TEAM_LIMITS_SET,
+                team_id=found["id"],
+                target=Target(TargetType.TEAM, found["id"]),
+            )
+        own = quotas.get_ingest_concurrency(ctx.db, found["id"])
+        default = ctx.settings.team_ingest_concurrency
+        effective = default if own is None else own
+    except RagError as exc:
+        _fail(str(exc))
+    finally:
+        ctx.close()
+    result = {
+        "team_id": found["id"],
+        "ingest_concurrency": own,
+        "default_ingest_concurrency": default,
+        "effective_ingest_concurrency": effective,
+        "paused": effective == 0,
+    }
+
+    def describe(value: int | None) -> str:
+        return "no cap" if value is None else ("paused" if value == 0 else str(value))
+
+    _emit(
+        result,
+        lambda: typer.echo(
+            f"Team {found['slug']}: ingest concurrency {describe(own) if own is not None else 'default'}"
+            f" (effective {describe(effective)})."
+        ),
+    )
+
+
+@team_app.command("budget")
+def team_budget(
+    team: Annotated[str, typer.Argument(help="Team slug or id.")],
+    provider: Annotated[str, typer.Argument(help="Shared provider name or id.")],
+    daily_tokens: Annotated[
+        int | None,
+        typer.Option("--daily-tokens", min=0, help="Tokens the team may spend on the provider per UTC day."),
+    ] = None,
+    unlimited: Annotated[bool, typer.Option("--unlimited", help="Lift the team's budget on the provider.")] = False,
+) -> None:
+    """Show, or set, a team's daily token budget on a shared provider. Works on the data directory directly."""
+    from ragcentre import audit, quotas
+    from ragcentre.audit import Action, Actor, Target, TargetType
+    from ragcentre.context import open_context
+    from ragcentre.errors import RagError
+
+    if daily_tokens is not None and unlimited:
+        _fail("Give --daily-tokens or --unlimited, not both.")
+    ctx = open_context(_settings())
+    try:
+        found = ctx.accounts.team_ref(team)
+        if found is None:
+            _fail(f"No team {team!r} exists.")
+        shared = quotas.find_shared_provider(ctx.db, provider)
+        if shared is None:
+            _fail(f"No shared provider {provider!r} exists.")
+        if daily_tokens is not None or unlimited:
+            quotas.set_budget(ctx.db, found["id"], shared["id"], daily_tokens)
+            audit.record(
+                ctx,
+                Actor.anonymous(),
+                Action.TEAM_BUDGET_SET,
+                team_id=found["id"],
+                target=Target(TargetType.PROVIDER, shared["id"]),
+            )
+        budget = quotas.get_budget(ctx.db, found["id"], shared["id"])
+        used = quotas.used_today(ctx.db, found["id"], shared["id"])
+    except RagError as exc:
+        _fail(str(exc))
+    finally:
+        ctx.close()
+    result = {
+        "team_id": found["id"],
+        "provider_id": shared["id"],
+        "provider_name": shared["name"],
+        "daily_token_budget": budget,
+        "used_today": used,
+    }
+    limit = "unlimited" if budget is None else f"{budget} tokens a day"
+    _emit(
+        result,
+        lambda: typer.echo(f"Team {found['slug']} on {shared['name']}: {limit}; used today {used}."),
+    )
+
+
 # ---- account (local, direct database access) ----------------------------------------------------
 
 
