@@ -24,7 +24,8 @@ Ready-to-import examples:
 - [Pinecone Cloud](../examples/providers/pinecone-vectors.yaml), using an existing dense index and `PINECONE_API_KEY`.
 - [Pinecone Local](../examples/providers/pinecone-local-vectors.yaml), using an existing emulator index.
 
-Import an example with `ragcentre provider add -f PATH`, then select that vector-store provider
+Import an example with `ragcentre provider add -f PATH --shared --enable-for TEAM` (a platform
+administrator publishes these stores; a team cannot own them), then select that vector-store provider
 in a pipeline. Set the referenced environment variables before opening a provider. Anonymous
 local Milvus and Weaviate servers need no secret; remove the example's `secrets` block in that
 case. Pinecone Local accepts any nonempty API key.

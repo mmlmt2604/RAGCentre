@@ -174,7 +174,7 @@ pipeline or dataset is expected, and `ragcentre --json …` prints the API's JSO
 ```
 ragcentre serve [--host] [--port] [--workers N]
 ragcentre worker [--workers N]
-ragcentre provider add -f provider.yaml | list | test NAME | edit NAME -f settings.yaml | delete NAME
+ragcentre provider add -f provider.yaml [--shared [--enable-for TEAM]] | list | test NAME | edit NAME -f settings.yaml | delete NAME
 ragcentre provider set-secret NAME KEY (--env VAR | --value-stdin)
 ragcentre corpus create NAME [--schema schema.yaml] | list | activate CORPUS PIPELINE [--force]
 ragcentre docs add CORPUS PATH... [--metadata k=v] [--external-id ID] | list CORPUS | rm ID
@@ -286,6 +286,17 @@ Team-owned `sqlite_vec` and local Chroma providers receive a path under
 `<data dir>/stores/<team_id>/<provider_name>`. Omit `path` when creating them; a caller-supplied alternative
 path is refused.
 
+A team can own providers that connect through RAGCentre's checked HTTP transport (parser, chunker, embedder,
+reranker and language model services and the HTTP vector-store service), the built-in providers, and local
+stores. Stores that open their own connections through a database client library (Qdrant, pgvector, Chroma
+server or cloud, LanceDB, Redis, Weaviate, Elasticsearch, OpenSearch, Milvus, Pinecone and MongoDB) cannot be
+owned by a team: creating, editing or testing one as a team provider is refused with a 422. A platform
+administrator publishes them as shared providers (`ragcentre provider add -f FILE --shared --enable-for TEAM`),
+which are the administrator's own configuration, and a team that has one enabled uses it like any other shared
+provider. `GET /v1/provider-types` reports each type's `transport` (`checked_http`, `local_store`, `builtin` or
+`native_remote`); a type that is not classified counts as `native_remote`. A team-owned row of such a type that
+already exists is not resolved or connected.
+
 ## Security upgrade
 
 Back up the data directory before opening it with schema version 3. To roll back to an older
@@ -299,11 +310,13 @@ binary, restore that backup.
   private, loopback and CGNAT addresses by default, and disables redirects and environment proxies.
   Platform administrators can allow an internal service with `RAGCENTRE_EGRESS_ALLOW`; link-local and
   known cloud metadata addresses remain blocked. A nonempty allowlist also restricts public destinations.
-  Native SDK-backed stores currently have configuration checks for explicit endpoints but do not enforce
-  this policy on every connection, reconnect or discovered endpoint. This remains an unresolved security
-  limitation for remote Qdrant, pgvector, Chroma, LanceDB, Redis, Weaviate, Elasticsearch, OpenSearch,
-  Milvus, Pinecone and MongoDB. Network egress controls are required to constrain those SDKs and OCR
-  services that make their own upstream connections.
+  Stores that use their own database client (Qdrant, pgvector, Chroma server or cloud, LanceDB, Redis,
+  Weaviate, Elasticsearch, OpenSearch, Milvus, Pinecone and MongoDB) are not covered by that connect-time
+  check, so teams cannot own them; platform administrators publish them as shared providers, and
+  `RAGCENTRE_EGRESS_ALLOW` is checked against their configured endpoints when they are saved. Treat a
+  shared native store as administrator-trusted configuration, and use network egress controls if the
+  client's own reconnects or discovered endpoints must be constrained. OCR services make their own
+  upstream connections and need the same controls.
 - Local store paths must stay under `<data dir>/stores/`. Team-owned `sqlite_vec` and local Chroma paths
   are assigned automatically as described above.
 - Run `ragcentre rebuild-broken-indexes` against the data directory if an index is flagged with a
@@ -338,7 +351,9 @@ binary, restore that backup.
 whose extra is missing fails with an error naming it. Secrets (API keys, connection strings) are
 never written in a provider file: reference an environment variable (`secrets: {api_key: {env: NAME}}`)
 or set a stored value with `ragcentre provider set-secret`. Each store has an example provider file
-under [`examples/providers/`](examples/providers/), registered with `ragcentre provider add -f FILE`.
+under [`examples/providers/`](examples/providers/). Register `sqlite_vec`, local Chroma and the HTTP
+vector-store service with `ragcentre provider add -f FILE`; register every other store as a shared provider with
+`ragcentre provider add -f FILE --shared --enable-for TEAM`, as described under providers in a team.
 
 For Docker Compose, select the client extras when building the application image. The default is
 empty, so optional clients are installed only when selected:

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Stores that open their own connections through a database client (Qdrant, pgvector, Chroma server or cloud,
+  LanceDB, Redis, Weaviate, Elasticsearch, OpenSearch, Milvus, Pinecone, MongoDB) can no longer be team providers,
+  because connect-time egress checks cannot apply to them. Creating, editing or testing one as a team provider
+  returns 422, and an existing team-owned row of such a type is refused at planning and at runtime. Platform
+  administrators publish them with `POST /v1/shared-providers` or `ragcentre provider add --shared --enable-for TEAM`,
+  and teams use them once enabled. Teams keep the HTTP provider types, the built-in providers, `sqlite_vec` and
+  local Chroma. `GET /v1/provider-types` reports each type's `transport`, and an unclassified type counts as native.
+  The provider form and first-run store step offer teams only the types they can own.
+
 - Require a team, creator and expiry for every API key. Expiry defaults to 90 days and cannot exceed 365 days.
   Viewers can mint read keys. Editors and owners can mint read or full keys. Members list and revoke their own
   keys; owners and platform administrators can manage every key in the team. A key's permissions follow its
