@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "e2e:teams": "playwright test -c playwright.teams.config.ts",
     "types:api": "node scripts/gen-api-types.mjs",
     "check:contract": "npm run types:api && git diff --exit-code -- src/api/generated && tsc -b --noEmit"
   },
