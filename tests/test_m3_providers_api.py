@@ -63,6 +63,7 @@ def test_provider_types(client: TestClient) -> None:
     assert items[("parser", "builtin_text")]["capabilities"] is None
     assert set(items[("parser", "http")]) == {
         "kind", "type", "label", "description", "config_schema", "fingerprint_fields", "secret_keys", "capabilities",
+        "transport", "team_config_limits",
     }  # fmt: skip
 
 

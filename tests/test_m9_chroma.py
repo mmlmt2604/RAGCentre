@@ -348,7 +348,7 @@ def test_registry_entry_declares_immutable_fields_and_secrets() -> None:
 def test_index_shaping_fields_are_immutable_through_the_api(client: Any) -> None:
     """hnsw_* return 409 on update; connection and query-time fields stay mutable."""
     made = client.post(
-        "/v1/providers",
+        "/v1/shared-providers",
         json={
             "name": "chroma-immutable",
             "kind": "vector_store",

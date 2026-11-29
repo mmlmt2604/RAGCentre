@@ -476,9 +476,10 @@ class Workflow:
 
 
 def create_store(client: TestClient, adapter: str, name: str, config: dict[str, Any]) -> dict[str, Any]:
-    return body(
+    """Native database clients exist only as shared providers: publish the store and enable it for every team."""
+    store = body(
         client.post(
-            "/v1/providers",
+            "/v1/shared-providers",
             json={
                 "name": name,
                 "kind": "vector_store",
@@ -488,6 +489,9 @@ def create_store(client: TestClient, adapter: str, name: str, config: dict[str, 
         ),
         201,
     )
+    for team in body(client.get("/v1/teams"), 200)["items"]:
+        assert client.put(f"/v1/providers/{store['id']}/teams/{team['id']}").status_code == 204
+    return store
 
 
 def opened_workflow(profile: Profile, endpoint: str | None, ctx: AppContext, client: TestClient) -> Iterator[Workflow]:

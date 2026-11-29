@@ -36,7 +36,7 @@ def test_search_tuning_preserves_credentials_but_destination_changes_reset_them(
     ctx.settings = replace(ctx.settings, egress_allow=("127.0.0.1", "localhost"))
     monkeypatch.setenv("RAGCENTRE_PROVIDER_VECTOR_TEST_KEY", "fixture-credential")
     created = client.post(
-        "/v1/providers",
+        "/v1/shared-providers",
         json={
             "name": "tuning-secret",
             "kind": "vector_store",
@@ -69,7 +69,7 @@ def test_tuning_cannot_revive_an_invalid_secret_binding(
     ctx: AppContext, client: TestClient, monkeypatch: pytest.MonkeyPatch, binding: str
 ) -> None:
     monkeypatch.setenv("RAGCENTRE_PROVIDER_VECTOR_TEST_KEY", "fixture-credential")
-    provider = ctx.providers.create("stale-binding", "vector_store", "pgvector", {})
+    provider = ctx.providers.create("stale-binding", "vector_store", "pgvector", {}, shared=True)
     path = f"/v1/providers/{provider.id}"
     assert client.put(f"{path}/secrets/dsn", json={"env": "RAGCENTRE_PROVIDER_VECTOR_TEST_KEY"}).status_code == 200
     if binding == "future":

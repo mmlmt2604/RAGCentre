@@ -2587,6 +2587,15 @@ export interface components {
             label: string;
             /** Secret Keys */
             secret_keys: string[];
+            /** Team Config Limits */
+            team_config_limits: {
+                [key: string]: string[];
+            };
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "checked_http" | "local_store" | "builtin" | "native_remote";
             /** Type */
             type: string;
         };

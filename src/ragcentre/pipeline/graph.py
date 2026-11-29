@@ -31,6 +31,7 @@ from ragcentre.models.pipeline import (
 from ragcentre.providers.manager import ProviderRow
 from ragcentre.providers.parsers.options import validate_route_options
 from ragcentre.providers.registry import get_type
+from ragcentre.providers.transport import native_remote_message, team_may_own
 from ragcentre.retrieval.prompts import TRANSFORM_IMPL
 
 NODE_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
@@ -200,6 +201,9 @@ class _Resolver:
             return None
         if row.kind != kind:
             self.problem(node_id, path, f'"{name}" is {_a(row.kind.replace("_", " "))}, not {_a(label)}.')
+            return None
+        if row.team_id is not None and not team_may_own(row.kind, row.type, row.config):
+            self.problem(node_id, path, f'"{name}" cannot be used. ' + native_remote_message(f"A {row.type} provider"))
             return None
         return row
 

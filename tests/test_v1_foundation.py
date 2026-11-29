@@ -101,7 +101,7 @@ def test_store_immutable_config_returns_409_and_connections_stay_mutable(
     types = {**registry.provider_types(), spec.key: spec}
     monkeypatch.setattr(registry, "provider_types", lambda: types)
     result = client.post(
-        "/v1/providers",
+        "/v1/shared-providers",
         json={
             "name": "fake-store",
             "kind": "vector_store",

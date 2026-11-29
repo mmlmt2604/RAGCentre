@@ -281,7 +281,12 @@ def test_llm_entry_point(client: TestClient, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(registry, "entry_points", entry_points)
     registry.provider_types.cache_clear()
     try:
-        response = create(client, {}, "dummy")
+        # A plugin type is not known to use the checked transport, so a team cannot own one.
+        refused = create(client, {}, "dummy")
+        assert refused.status_code == 422 and "shared provider" in refused.json()["error"]["message"]
+        response = client.post(
+            "/v1/shared-providers", json={"kind": "llm", "type": "dummy", "name": "chat", "config": {}}
+        )
         assert response.status_code == 201, response.text
         provider = response.json()
         result = client.post(f"/v1/providers/{provider['id']}/test").json()

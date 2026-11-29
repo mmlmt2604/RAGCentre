@@ -37,6 +37,7 @@ from ragcentre.providers.base import (
 )
 from ragcentre.providers.egress import validate_destination
 from ragcentre.providers.registry import get_type, provider_types
+from ragcentre.providers.transport import native_remote_message, team_may_own
 from ragcentre.stores.base import StoreError
 from ragcentre.stores.paths import validate_store_path
 from ragcentre.timeutil import now_iso
@@ -204,6 +205,8 @@ class ProviderManager:
 
     def for_team(self, team_id: str, provider_id: str) -> ProviderRow:
         row = self.get(provider_id)
+        if row.team_id is not None:
+            self.require_team_transport(row.kind, row.type, row.config)
         if (
             row.team_id == team_id
             or row.builtin
@@ -259,6 +262,23 @@ class ProviderManager:
                 "provider_error", f"Provider type {row.kind}/{row.type} is not installed.", provider=row.name
             )
         return spec
+
+    @staticmethod
+    def _native_refusal(kind: str, type_: str, config: Mapping[str, Any]) -> str | None:
+        """The refusal message when a team may not own this type and configuration."""
+        if team_may_own(kind, type_, config):
+            return None
+        spec = get_type(kind, type_)
+        label = spec.label if spec is not None else type_
+        if team_may_own(kind, type_):
+            label = f"{label} in remote mode"
+        return native_remote_message(label)
+
+    def require_team_transport(self, kind: str, type_: str, config: Mapping[str, Any]) -> None:
+        """Refuse a team-owned provider whose client dials its destination without the egress check."""
+        message = self._native_refusal(kind, type_, config)
+        if message is not None:
+            raise ValidationFailed(message, details={"problems": [{"path": "type", "message": message}]})
 
     def secret_states(self, provider_id: str, spec: ProviderTypeSpec | None) -> dict[str, dict[str, Any]]:
         states: dict[str, dict[str, Any]] = {}
@@ -368,6 +388,8 @@ class ProviderManager:
         if spec is None:
             known = ", ".join(sorted(t for k, t in provider_types() if k == kind))
             raise ValidationFailed(f"Unknown {kind} type {type_!r}. Installed types: {known}.")
+        if team_id is not None:
+            self.require_team_transport(kind, type_, config)
         try:
             model = spec.config_model.model_validate(dict(config))
         except ValidationError as exc:
@@ -462,6 +484,7 @@ class ProviderManager:
             if key in row.config:
                 stored[key] = row.config[key]
         if row.team_id is not None:
+            self.require_team_transport(row.kind, row.type, stored)
             self._team_store_path(row.type, row.name, row.team_id, patch, stored)
         self._validate_destinations(row.type, stored)
         assert fingerprint_for(spec, row.id, stored) == row.fingerprint, "operational change altered fingerprint"
@@ -589,6 +612,11 @@ class ProviderManager:
     def instance(self, provider_id: str) -> Any:
         with self.db.read():
             row = self.get(provider_id)
+            if row.team_id is not None:
+                # Fail closed for a row that predates the rule or arrived without the API.
+                message = self._native_refusal(row.kind, row.type, row.config)
+                if message is not None:
+                    raise ExecutionError("provider_error", message, retryable=False, provider=row.name)
             with self._lock:
                 cached = self._instances.get(provider_id)
                 if cached is not None and cached[0] == row.updated_at:
@@ -671,6 +699,8 @@ class ProviderManager:
 
     def test(self, provider_id: str, *, deep: bool = False) -> dict[str, Any]:
         row = self.get(provider_id)
+        if row.team_id is not None:
+            self.require_team_transport(row.kind, row.type, row.config)
         result: dict[str, Any] = {
             "ok": False,
             "latency_ms": 0.0,

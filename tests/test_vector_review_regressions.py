@@ -145,7 +145,8 @@ def test_deep_test_redacts_every_finding(
 
     secret = "review-super-secret-connection"
     made = client.post(
-        "/v1/providers", json={"name": "redact-vectors", "kind": "vector_store", "type": "pgvector", "config": {}}
+        "/v1/shared-providers",
+        json={"name": "redact-vectors", "kind": "vector_store", "type": "pgvector", "config": {}},
     )
     provider_id = made.json()["id"]
     monkeypatch.setenv("RAGCENTRE_PROVIDER_REVIEW_PG_DSN", secret)

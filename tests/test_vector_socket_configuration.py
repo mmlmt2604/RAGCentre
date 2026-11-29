@@ -15,7 +15,7 @@ def test_redis_unix_socket_configuration_is_local(
     monkeypatch.setattr(ctx, "settings", replace(ctx.settings, egress_allow=("192.0.2.0/24",)))
     url = f"unix://{tmp_path / 'redis.sock'}?db=0"
     created = client.post(
-        "/v1/providers",
+        "/v1/shared-providers",
         json={"name": "socket-store", "kind": "vector_store", "type": "redis", "config": {"url": url}},
     )
     assert created.status_code == 201, created.text

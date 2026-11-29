@@ -18,6 +18,7 @@ from ragcentre.errors import ValidationFailed
 from ragcentre.models import api
 from ragcentre.providers.manager import ProviderRow
 from ragcentre.providers.registry import get_type, provider_types
+from ragcentre.providers.transport import team_config_limits, transport_of
 
 router = APIRouter(tags=["providers"])
 
@@ -79,6 +80,8 @@ def list_provider_types(params: PageParams = Depends(page_params)) -> api.Page[a
                 fingerprint_fields=list(spec.fingerprint_fields),
                 secret_keys=list(spec.secret_keys),
                 capabilities=caps,
+                transport=transport_of(spec.kind, spec.type).value,
+                team_config_limits=team_config_limits(spec.kind, spec.type),
             )
         )
     part, nxt = params.page(items)

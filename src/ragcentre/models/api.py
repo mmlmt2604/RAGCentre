@@ -73,6 +73,10 @@ class ProviderType(ResponseModel):
     fingerprint_fields: list[str]
     secret_keys: list[str]
     capabilities: StoreCapabilities | None
+    # How the type connects. A native_remote type can be published as a shared provider only.
+    transport: Literal["checked_http", "local_store", "builtin", "native_remote"]
+    # Config fields a team-owned provider must keep at these values (a local store's mode).
+    team_config_limits: dict[str, list[str]]
 
 
 class SecretState(ResponseModel):

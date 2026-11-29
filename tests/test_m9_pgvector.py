@@ -432,7 +432,7 @@ def test_vector_literal() -> None:
 def test_index_shaping_fields_are_immutable_through_the_api(client: Any) -> None:
     """vector_type / hnsw_* return 409 on update; connection and query-time fields stay mutable."""
     made = client.post(
-        "/v1/providers",
+        "/v1/shared-providers",
         json={
             "name": "pg-immutable",
             "kind": "vector_store",
