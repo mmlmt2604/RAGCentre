@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from ragcentre import audit
+from ragcentre import audit, quotas
 from ragcentre.api import authz
 from ragcentre.api.capabilities import Capability
 from ragcentre.api.deps import get_ctx, get_principal
@@ -86,6 +86,111 @@ def patch_team(
         action = Action.TEAM_ARCHIVE if team["status"] == "archived" else Action.TEAM_UNARCHIVE
     audit.record(ctx, Actor.of(principal), action, team_id=team["id"], target=Target(TargetType.TEAM, team["id"]))
     return _out(team)
+
+
+# ---- quotas -------------------------------------------------------------------------------------
+
+
+def _limits(ctx: AppContext, team_id: str) -> dict[str, Any]:
+    own = quotas.get_ingest_concurrency(ctx.db, team_id)
+    default = ctx.settings.team_ingest_concurrency
+    effective = default if own is None else own
+    return {
+        "ingest_concurrency": own,
+        "effective_ingest_concurrency": effective,
+        "paused": effective == 0,
+    }
+
+
+def _existing_team(ctx: AppContext, team_id: str) -> None:
+    if ctx.db.scalar("SELECT 1 FROM teams WHERE id = ?", (team_id,)) is None:
+        raise _not_found(team_id)
+
+
+@router.get("/teams/{team_id}/limits", response_model=api.TeamLimits)
+def get_team_limits(team_id: str, ctx: AppContext = Depends(get_ctx)) -> api.TeamLimits:
+    """A team's ingest concurrency cap. Platform administrators only."""
+    _existing_team(ctx, team_id)
+    return api.TeamLimits(
+        team_id=team_id, default_ingest_concurrency=ctx.settings.team_ingest_concurrency, **_limits(ctx, team_id)
+    )
+
+
+@router.put("/teams/{team_id}/limits", response_model=api.TeamLimits)
+def put_team_limits(
+    team_id: str,
+    body: api.TeamLimitsPut,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> api.TeamLimits:
+    """Cap how many of a team's node runs run at once (0 pauses its ingestion; null follows the deployment default).
+    Other teams are unaffected. Platform administrators only."""
+    quotas.set_ingest_concurrency(ctx.db, team_id, body.ingest_concurrency)
+    audit.record(
+        ctx, Actor.of(principal), Action.TEAM_LIMITS_SET, team_id=team_id, target=Target(TargetType.TEAM, team_id)
+    )
+    return get_team_limits(team_id, ctx)
+
+
+def _budget_out(ctx: AppContext, team_id: str, provider_id: str) -> api.ProviderBudget:
+    provider = ctx.providers.find(provider_id)
+    if provider is None:
+        raise NotFound(f"Provider {provider_id} was not found.")
+    return api.ProviderBudget(
+        team_id=team_id,
+        provider_id=provider.id,
+        provider_name=provider.name,
+        daily_token_budget=quotas.get_budget(ctx.db, team_id, provider.id),
+    )
+
+
+@router.get("/teams/{team_id}/provider-budgets/{provider_id}", response_model=api.ProviderBudget)
+def get_provider_budget(team_id: str, provider_id: str, ctx: AppContext = Depends(get_ctx)) -> api.ProviderBudget:
+    """A team's daily token budget on a shared provider (null: unlimited). Platform administrators only."""
+    _existing_team(ctx, team_id)
+    return _budget_out(ctx, team_id, provider_id)
+
+
+@router.put("/teams/{team_id}/provider-budgets/{provider_id}", response_model=api.ProviderBudget)
+def put_provider_budget(
+    team_id: str,
+    provider_id: str,
+    body: api.ProviderBudgetPut,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> api.ProviderBudget:
+    """Cap the tokens one team may spend on a shared provider per UTC day (null lifts it), so the team cannot spend
+    the provider's whole budget. Platform administrators only."""
+    quotas.set_budget(ctx.db, team_id, provider_id, body.daily_token_budget)
+    audit.record(
+        ctx,
+        Actor.of(principal),
+        Action.TEAM_BUDGET_SET,
+        team_id=team_id,
+        target=Target(TargetType.PROVIDER, provider_id),
+    )
+    return _budget_out(ctx, team_id, provider_id)
+
+
+@router.get("/teams/{team_id}/usage", response_model=api.TeamUsage)
+def get_team_usage(
+    team_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.TeamUsage:
+    """What a team spent per provider and day over the last 30 days, its budgets and its queue. Owners of the team
+    and platform administrators; a team's usage is never visible to another team."""
+    authz.require_team(ctx, principal, team_id)
+    running, queued = quotas.queue_counts(ctx.db, team_id)
+    return api.TeamUsage(
+        team_id=team_id,
+        running_runs=running,
+        queued_runs=queued,
+        budgets=[
+            api.UsageBudget(**b, used_today=quotas.used_today(ctx.db, team_id, b["provider_id"]))
+            for b in quotas.budgets(ctx.db, team_id)
+        ],
+        usage=[api.UsageDay(**u) for u in quotas.usage(ctx.db, team_id)],
+        **_limits(ctx, team_id),
+    )
 
 
 # ---- members ------------------------------------------------------------------------------------

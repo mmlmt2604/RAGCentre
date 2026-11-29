@@ -86,6 +86,7 @@ _READ_CORPUS, _WRITE_CORPUS, _QUERY = Capability.CORPUS_READ, Capability.CORPUS_
 _PROVIDERS, _KEYS = Capability.PROVIDERS_MANAGE, Capability.KEYS_OWN
 _TEAMS, _SYSTEM, _AUDIT = Capability.TEAMS_MANAGE, Capability.SYSTEM_ADMIN, Capability.AUDIT_READ
 _USERS, _MEMBERS = Capability.USERS_MANAGE, Capability.MEMBERS_MANAGE
+_QUOTAS, _USAGE = Capability.QUOTAS_MANAGE, Capability.USAGE_READ
 
 # Routes any authenticated caller may use, so they need no capability: the account's own session routes,
 # the provider type catalog, and the API documents.
@@ -159,6 +160,11 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("PATCH", "/v1/teams/{team_id}", _ADMIN, _TEAMS, _path("team_id")),
     _r("GET", "/v1/teams/{team_id}/audit", _FULL, _AUDIT, _path("team_id")),
     _r("GET", "/v1/teams/{team_id}/query-counts", _FULL, _AUDIT, _path("team_id")),
+    _r("GET", "/v1/teams/{team_id}/usage", _FULL, _USAGE, _path("team_id")),
+    _r("GET", "/v1/teams/{team_id}/limits", _ADMIN, _QUOTAS, _path("team_id")),
+    _r("PUT", "/v1/teams/{team_id}/limits", _ADMIN, _QUOTAS, _path("team_id")),
+    _r("GET", "/v1/teams/{team_id}/provider-budgets/{provider_id}", _ADMIN, _QUOTAS, _path("team_id"), _PROVIDER),
+    _r("PUT", "/v1/teams/{team_id}/provider-budgets/{provider_id}", _ADMIN, _QUOTAS, _path("team_id"), _PROVIDER),
     _r("GET", "/v1/teams/{team_id}/members", _FULL, _MEMBERS, _path("team_id")),
     _r("GET", "/v1/teams/{team_id}/member-candidates", _FULL, _MEMBERS, _path("team_id")),
     _r("PUT", "/v1/teams/{team_id}/members/{username}", _FULL, _MEMBERS, _path("team_id"), _path("username")),

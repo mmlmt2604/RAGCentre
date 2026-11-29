@@ -71,6 +71,8 @@ class Action(StrEnum):
     TEAM_UPDATE = "team.update"
     TEAM_ARCHIVE = "team.archive"
     TEAM_UNARCHIVE = "team.unarchive"
+    TEAM_LIMITS_SET = "team.limits_set"
+    TEAM_BUDGET_SET = "team.budget_set"
     SYSTEM_GC = "system.gc"
     SYSTEM_CACHE_CLEAR = "system.cache_clear"
     DENIED = "denied"
@@ -161,6 +163,10 @@ REGISTRY: Final[dict[Action, ActionSpec]] = {
     Action.TEAM_UPDATE: ActionSpec(_T.TEAM),
     Action.TEAM_ARCHIVE: ActionSpec(_T.TEAM),
     Action.TEAM_UNARCHIVE: ActionSpec(_T.TEAM),
+    # Neither records the figure set (the registry has no place for one): the row says who changed which team's
+    # ingest cap, or which provider's budget for that team.
+    Action.TEAM_LIMITS_SET: ActionSpec(_T.TEAM),
+    Action.TEAM_BUDGET_SET: ActionSpec(_T.PROVIDER),
     Action.SYSTEM_GC: ActionSpec(),
     Action.SYSTEM_CACHE_CLEAR: ActionSpec(),
     Action.DENIED: ActionSpec(_T.ROUTE, _DENIALS, Outcome.FORBIDDEN, capped=True),

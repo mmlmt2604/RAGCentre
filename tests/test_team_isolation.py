@@ -260,6 +260,8 @@ CASES: tuple[Case, ...] = (
     # the team's own audit log: owner
     Case("GET", "/v1/teams/{team_id}/audit", OWNER, _none),
     Case("GET", "/v1/teams/{team_id}/query-counts", OWNER, _none),
+    # the team's own usage, limits and budgets: owner. Setting a limit or a budget is for platform administrators.
+    Case("GET", "/v1/teams/{team_id}/usage", OWNER, _none),
     # the team's members: owner. The one name used is the team's sole owner, so a role that leaves them an
     # owner changes nothing and removing them is refused as the last owner.
     Case("GET", "/v1/teams/{team_id}/members", OWNER, _none),
@@ -332,6 +334,17 @@ CASES: tuple[Case, ...] = (
     ),
     Case("PUT", "/v1/providers/{provider_id}/teams/{team_id}", ADMIN, _none, kind="platform", ok=(422,)),
     Case("DELETE", "/v1/providers/{provider_id}/teams/{team_id}", ADMIN, _none, kind="platform", ok=(422,)),
+    Case("GET", "/v1/teams/{team_id}/limits", ADMIN, _none, kind="platform"),
+    Case("PUT", "/v1/teams/{team_id}/limits", ADMIN, lambda s: {"json": {"ingest_concurrency": None}}, kind="platform"),
+    Case("GET", "/v1/teams/{team_id}/provider-budgets/{provider_id}", ADMIN, _none, kind="platform"),
+    Case(
+        "PUT",
+        "/v1/teams/{team_id}/provider-budgets/{provider_id}",
+        ADMIN,
+        lambda s: {"json": {"daily_token_budget": 1000}},
+        kind="platform",
+        ok=(200, 422),  # the scene's provider belongs to the team, and only a shared provider takes a budget
+    ),
     Case("POST", "/v1/admin/gc", ADMIN, _none, kind="platform"),
     Case("POST", "/v1/admin/cache/clear", ADMIN, lambda s: {"json": {"transforms": True}}, kind="platform"),
     Case("GET", "/v1/teams", VIEWER, _none, kind="team-list"),
@@ -427,7 +440,9 @@ def request_for(w: World, who: str, case: Case, scene: Scene) -> Any:
     path = scene.fill(case.template)
     team = scene.team if case.kind in {"collection", "provider"} else None
     if case.template.startswith("/v1/teams/"):
-        path = case.template.format(team_id=scene.ids["team_id"], username=scene.ids["username"])
+        path = case.template.format(
+            team_id=scene.ids["team_id"], username=scene.ids["username"], provider_id=scene.ids["provider_id"]
+        )
     return w.call(who, case.method, path, team=team, **case.build(scene))
 
 

@@ -62,6 +62,24 @@ def set_ingest_concurrency(db: Database, team_id: str, value: int | None) -> Non
         )
 
 
+def effective_ingest_concurrency(db: Database, default: int | None, team_id: str) -> int | None:
+    """The cap that applies to the team: its own, else the deployment default (``None`` is no cap)."""
+    own = get_ingest_concurrency(db, team_id)
+    return default if own is None else own
+
+
+def queue_counts(db: Database, team_id: str) -> tuple[int, int]:
+    """The team's node runs that are running (under a lease that has not expired) and that are waiting."""
+    row = db.one(
+        "SELECT COALESCE(SUM(r.status = 'running' AND r.lease_expires_at >= ?), 0) AS running, "
+        "COALESCE(SUM(r.status = 'pending'), 0) AS queued FROM node_runs r "
+        "WHERE r.corpus_id IN (SELECT id FROM corpora WHERE team_id = ?) AND r.status IN ('pending', 'running')",
+        (now_iso(), team_id),
+    )
+    assert row is not None
+    return int(row["running"]), int(row["queued"])
+
+
 def _require_team(conn: sqlite3.Connection, team_id: str) -> None:
     if conn.execute("SELECT 1 FROM teams WHERE id = ?", (team_id,)).fetchone() is None:
         raise NotFound(f"Team {team_id} was not found.")
@@ -103,6 +121,14 @@ def set_budget(db: Database, team_id: str, provider_id: str, tokens: int | None)
                 "daily_token_budget = excluded.daily_token_budget, updated_at = excluded.updated_at",
                 (team_id, provider_id, tokens, now_iso()),
             )
+
+
+def find_shared_provider(db: Database, ref: str) -> dict[str, Any] | None:
+    """A platform-published shared provider by id or name."""
+    row = db.one(
+        "SELECT id, name FROM providers WHERE team_id IS NULL AND shared = 1 AND (id = ? OR name = ?)", (ref, ref)
+    )
+    return None if row is None else dict(row)
 
 
 def budgets(db: Database, team_id: str) -> list[dict[str, Any]]:

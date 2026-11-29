@@ -1025,6 +1025,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Team Limits
+         * @description A team's ingest concurrency cap. Platform administrators only.
+         */
+        get: operations["get_team_limits_v1_teams__team_id__limits_get"];
+        /**
+         * Put Team Limits
+         * @description Cap how many of a team's node runs run at once (0 pauses its ingestion; null follows the deployment default).
+         *     Other teams are unaffected. Platform administrators only.
+         */
+        put: operations["put_team_limits_v1_teams__team_id__limits_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/member-candidates": {
         parameters: {
             query?: never;
@@ -1091,6 +1116,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/provider-budgets/{provider_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Provider Budget
+         * @description A team's daily token budget on a shared provider (null: unlimited). Platform administrators only.
+         */
+        get: operations["get_provider_budget_v1_teams__team_id__provider_budgets__provider_id__get"];
+        /**
+         * Put Provider Budget
+         * @description Cap the tokens one team may spend on a shared provider per UTC day (null lifts it), so the team cannot spend
+         *     the provider's whole budget. Platform administrators only.
+         */
+        put: operations["put_provider_budget_v1_teams__team_id__provider_budgets__provider_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/query-counts": {
         parameters: {
             query?: never;
@@ -1103,6 +1153,27 @@ export interface paths {
          * @description How many queries a team ran per hour and kind of caller, newest hour first.
          */
         get: operations["get_team_query_counts_v1_teams__team_id__query_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Team Usage
+         * @description What a team spent per provider and day over the last 30 days, its budgets and its queue. Owners of the team
+         *     and platform administrators; a team's usage is never visible to another team.
+         */
+        get: operations["get_team_usage_v1_teams__team_id__usage_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2529,6 +2600,25 @@ export interface components {
             /** Used By Pipelines */
             used_by_pipelines: number;
         };
+        /** ProviderBudget */
+        ProviderBudget: {
+            /** Daily Token Budget */
+            daily_token_budget: number | null;
+            /** Provider Id */
+            provider_id: string;
+            /** Provider Name */
+            provider_name: string;
+            /** Team Id */
+            team_id: string;
+        };
+        /**
+         * ProviderBudgetPut
+         * @description Tokens the team may spend on the shared provider per UTC day; null lifts the budget.
+         */
+        ProviderBudgetPut: {
+            /** Daily Token Budget */
+            daily_token_budget: number | null;
+        };
         /** ProviderCreate */
         ProviderCreate: {
             /** Config */
@@ -3002,6 +3092,28 @@ export interface components {
             /** Slug */
             slug?: string | null;
         };
+        /** TeamLimits */
+        TeamLimits: {
+            /** Default Ingest Concurrency */
+            default_ingest_concurrency: number | null;
+            /** Effective Ingest Concurrency */
+            effective_ingest_concurrency: number | null;
+            /** Ingest Concurrency */
+            ingest_concurrency: number | null;
+            /** Paused */
+            paused: boolean;
+            /** Team Id */
+            team_id: string;
+        };
+        /**
+         * TeamLimitsPut
+         * @description ``ingest_concurrency`` is how many of the team's node runs may run at once: 0 pauses the team's ingestion,
+         *     null follows the deployment default.
+         */
+        TeamLimitsPut: {
+            /** Ingest Concurrency */
+            ingest_concurrency: number | null;
+        };
         /**
          * TeamPatch
          * @description A partial update: only the fields that are sent change. ``external_*`` accept null to clear.
@@ -3029,6 +3141,52 @@ export interface components {
              * @enum {string}
              */
             outcome: "unreachable" | "rejected_credentials" | "other";
+        };
+        /**
+         * TeamUsage
+         * @description One team's own spend and queue: nothing about any other team.
+         */
+        TeamUsage: {
+            /** Budgets */
+            budgets: components["schemas"]["UsageBudget"][];
+            /** Effective Ingest Concurrency */
+            effective_ingest_concurrency: number | null;
+            /** Ingest Concurrency */
+            ingest_concurrency: number | null;
+            /** Paused */
+            paused: boolean;
+            /** Queued Runs */
+            queued_runs: number;
+            /** Running Runs */
+            running_runs: number;
+            /** Team Id */
+            team_id: string;
+            /** Usage */
+            usage: components["schemas"]["UsageDay"][];
+        };
+        /** UsageBudget */
+        UsageBudget: {
+            /** Daily Token Budget */
+            daily_token_budget: number;
+            /** Provider Id */
+            provider_id: string;
+            /** Provider Name */
+            provider_name: string;
+            /** Used Today */
+            used_today: number;
+        };
+        /** UsageDay */
+        UsageDay: {
+            /** Calls */
+            calls: number;
+            /** Day */
+            day: string;
+            /** Provider Id */
+            provider_id: string;
+            /** Provider Name */
+            provider_name: string;
+            /** Tokens */
+            tokens: number;
         };
         /** User */
         User: {
@@ -5540,6 +5698,72 @@ export interface operations {
             };
         };
     };
+    get_team_limits_v1_teams__team_id__limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamLimits"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_team_limits_v1_teams__team_id__limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamLimitsPut"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamLimits"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_member_candidates_v1_teams__team_id__member_candidates_get: {
         parameters: {
             query: {
@@ -5674,6 +5898,74 @@ export interface operations {
             };
         };
     };
+    get_provider_budget_v1_teams__team_id__provider_budgets__provider_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderBudget"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_provider_budget_v1_teams__team_id__provider_budgets__provider_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderBudgetPut"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderBudget"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_team_query_counts_v1_teams__team_id__query_counts_get: {
         parameters: {
             query?: {
@@ -5699,6 +5991,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_QueryCount_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_usage_v1_teams__team_id__usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamUsage"];
                 };
             };
             /** @description Validation Error */

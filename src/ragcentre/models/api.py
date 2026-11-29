@@ -894,6 +894,65 @@ class Team(ResponseModel):
     created_at: str
 
 
+# ---------- Team quotas ----------
+
+
+class TeamLimitsPut(RequestModel):
+    """``ingest_concurrency`` is how many of the team's node runs may run at once: 0 pauses the team's ingestion,
+    null follows the deployment default."""
+
+    ingest_concurrency: int | None = Field(ge=0, le=1000)
+
+
+class TeamLimits(ResponseModel):
+    team_id: str
+    ingest_concurrency: int | None
+    default_ingest_concurrency: int | None  # what null means here; null again is no cap
+    effective_ingest_concurrency: int | None
+    paused: bool
+
+
+class ProviderBudgetPut(RequestModel):
+    """Tokens the team may spend on the shared provider per UTC day; null lifts the budget."""
+
+    daily_token_budget: int | None = Field(ge=0, le=10**13)
+
+
+class ProviderBudget(ResponseModel):
+    team_id: str
+    provider_id: str
+    provider_name: str
+    daily_token_budget: int | None
+
+
+class UsageBudget(ResponseModel):
+    provider_id: str
+    provider_name: str
+    daily_token_budget: int
+    used_today: int
+
+
+class UsageDay(ResponseModel):
+    day: str
+    provider_id: str
+    provider_name: str
+    tokens: int
+    calls: int
+
+
+class TeamUsage(ResponseModel):
+    """One team's own spend and queue: nothing about any other team."""
+
+    team_id: str
+    ingest_concurrency: int | None
+    effective_ingest_concurrency: int | None
+    paused: bool
+    running_runs: int
+    queued_runs: int
+    budgets: list[UsageBudget]
+    usage: list[UsageDay]
+
+
 # ---------- Audit ----------
 
 
