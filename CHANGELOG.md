@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add teams. A corpus belongs to one team, and corpus names are unique within a team, so two teams can
+  each have a corpus called `docs`. First-run setup and `ragcentre account init` (or `--team-name`) ask for
+  the first team's name. Platform administrators manage teams with `GET/POST /v1/teams` and
+  `GET/PATCH /v1/teams/{id}`, or `ragcentre team list` and `ragcentre team create`. Corpus responses carry
+  `team_id`. `GET` and `POST /v1/corpora` act for the team named in the `X-RAGCentre-Team-ID` header (an id
+  or a slug); it may be left out while exactly one team exists, and otherwise the API answers
+  `400 team_required` with the team list. The CLI takes `--team <slug|id>` or `RAGCENTRE_TEAM` and
+  remembers nothing. Routes that take a corpus, document, pipeline, dataset, run or chunk id now answer 404
+  when it does not exist. This changes the initial database migration: recreate a data directory made by an
+  earlier build.
 - Remove the `RAGCENTRE_API_TOKEN` server credential and the `admin_token` principal. Nothing reads the
   variable now, and `GET /v1/auth/whoami` no longer reports `kind: "admin_token"`. Create the first
   account in the browser on a loopback bind, or with `ragcentre account init` (in Compose,
