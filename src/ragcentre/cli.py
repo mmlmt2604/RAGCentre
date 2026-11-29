@@ -26,7 +26,7 @@ from typing import Annotated, Any, NoReturn
 import typer
 
 from ragcentre.client import ApiError, Client, Unreachable
-from ragcentre.logs import configure_logging, redact, register_secret
+from ragcentre.logs import HideSetupLinks, configure_logging, redact, register_secret
 from ragcentre.settings import Settings
 
 app = typer.Typer(
@@ -223,6 +223,8 @@ def serve(
         config = uvicorn.Config(
             api, host=settings.host, port=settings.port, log_level=settings.log_level.lower(), proxy_headers=False
         )
+        # After the config: building it sets up uvicorn's loggers. A setup link's token is part of its path.
+        logging.getLogger("uvicorn.access").addFilter(HideSetupLinks())
         uvicorn.Server(config).run()
     finally:
         ctx.close()

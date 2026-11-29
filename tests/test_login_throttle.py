@@ -145,3 +145,20 @@ def test_a_disabled_user_gets_the_same_generic_answer_on_the_form(env: Env) -> N
     response = env.browser().post("/auth/login", json={"username": "root", "password": PASSWORD})
     assert response.status_code == 401
     assert response.json()["error"]["message"] == "Wrong username or password."
+
+
+def test_access_log_lines_do_not_carry_a_setup_link_token() -> None:
+    import logging
+
+    from ragcentre.logs import HideSetupLinks
+
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:5", "GET", "/v1/auth/setup-link/SECRETtoken_123?x=1", "1.1", 404), None,
+    )  # fmt: skip
+    assert HideSetupLinks().filter(record)
+    text = record.getMessage()
+    assert "SECRETtoken_123" not in text and "/v1/auth/setup-link/[REDACTED]?x=1" in text
+    page = logging.LogRecord("x", logging.INFO, "", 0, "GET /join/ABCdef-_9 ok", None, None)
+    HideSetupLinks().filter(page)
+    assert page.getMessage() == "GET /join/[REDACTED] ok"

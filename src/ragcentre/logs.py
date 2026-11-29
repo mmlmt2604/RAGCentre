@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 import threading
 from datetime import UTC, datetime
@@ -56,6 +57,20 @@ def redact(text: str) -> str:
         if s in text:
             text = text.replace(s, "[REDACTED]")
     return text
+
+
+_LINK_IN_PATH = re.compile(r"(/auth/setup-link/|/join/)[^/?#\s\"']+")
+
+
+class HideSetupLinks(logging.Filter):
+    """Blank the one-time token of a setup link in an access-log line (it is part of the request path)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(_LINK_IN_PATH.sub(r"\1[REDACTED]", a) if isinstance(a, str) else a for a in record.args)
+        elif isinstance(record.msg, str):
+            record.msg = _LINK_IN_PATH.sub(r"\1[REDACTED]", record.msg)
+        return True
 
 
 class JsonFormatter(logging.Formatter):
