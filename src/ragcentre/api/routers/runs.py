@@ -77,6 +77,7 @@ def retry_run(
     from ragcentre.timeutil import now_iso
 
     team_id = authz.require_run(ctx, principal, run_id)
+    ctx.providers.check_corpus(str(ctx.db.scalar("SELECT corpus_id FROM node_runs WHERE id = ?", (run_id,))))
     with ctx.db.write() as conn:
         cur = conn.execute(
             "UPDATE node_runs SET status='pending', attempt=0, error_code=NULL, error_message=NULL, run_after=? "

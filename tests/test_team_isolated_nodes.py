@@ -65,20 +65,29 @@ def fakes() -> CaptureServices:
 
 @pytest.fixture
 def sides(ctx: AppContext, monkeypatch: pytest.MonkeyPatch) -> dict[str, Side]:
-    ctx.providers.create("store", "vector_store", "sqlite_vec", {})
+    store = ctx.providers.create("store", "vector_store", "sqlite_vec", {}, shared=True)
     out: dict[str, Side] = {}
     for slug, host in (("a", "ea.test"), ("b", "eb.test")):
-        ctx.providers.create(
-            f"llm-{slug}", "llm", "openai_compatible", {"base_url": f"http://l{slug}.test/v1", "model": "c"}
-        )
         team = create_team(ctx.db, slug.upper(), slug)
+        ctx.providers.grant(store.id, team["id"])
+        ctx.providers.create(
+            f"llm-{slug}",
+            "llm",
+            "openai_compatible",
+            {"base_url": f"http://l{slug}.test/v1", "model": "c"},
+            team_id=team["id"],
+        )
         corpus_id = new_id()
         ctx.db.execute(
             "INSERT INTO corpora (id, team_id, name, metadata_schema, created_at) VALUES (?, ?, ?, '{}', ?)",
             (corpus_id, team["id"], f"corpus-{slug}", now_iso()),
         )
         provider = ctx.providers.create(
-            f"emb-{slug}", "embedder", "openai_compatible", {"base_url": f"http://{host}/v1", "model": "m"}
+            f"emb-{slug}",
+            "embedder",
+            "openai_compatible",
+            {"base_url": f"http://{host}/v1", "model": "m"},
+            team_id=team["id"],
         )
         monkeypatch.setenv(f"RAGCENTRE_PROVIDER_CAP_KEY_{slug.upper()}", f"key-{slug}")
         ctx.providers.set_secret(provider.id, "api_key", env=f"RAGCENTRE_PROVIDER_CAP_KEY_{slug.upper()}")

@@ -146,6 +146,20 @@ def _only_store_tuning_changed(spec: ProviderTypeSpec, before: Mapping[str, Any]
     return destination_hash(spec, destination) == destination_hash(spec, before)
 
 
+def check_corpus_providers(conn: sqlite3.Connection, corpus_id: str) -> None:
+    """Recheck active pipeline grants in the transaction that enqueues or changes corpus work."""
+    invalid = conn.execute(
+        "SELECT p.name FROM pipelines pipeline JOIN corpora c ON c.id = pipeline.corpus_id, "
+        "json_each(pipeline.resolved, '$.provider_ids') j LEFT JOIN providers p ON p.id = j.value "
+        "WHERE c.id = ? AND pipeline.archived = 0 AND (p.id IS NULL OR NOT (p.team_id IS c.team_id OR "
+        "(p.team_id IS NULL AND ((p.name = 'builtin-text' AND p.kind = 'parser' AND p.type = 'builtin_text' AND p.shared = 0) OR "
+        "(p.shared = 1 AND EXISTS (SELECT 1 FROM provider_team_access a WHERE a.provider_id = p.id AND a.team_id = c.team_id)))))) LIMIT 1",
+        (corpus_id,),
+    ).fetchone()
+    if invalid is not None:
+        raise ValidationFailed(f"Provider {invalid['name']!r} is not available to this team.")
+
+
 class ProviderManager:
     def __init__(self, ctx: AppContext) -> None:
         self.ctx = ctx
@@ -226,6 +240,17 @@ class ProviderManager:
     def list(self) -> list[ProviderRow]:
         rows = self.db.all("SELECT * FROM providers ORDER BY kind, name")
         return [ProviderRow.from_row(r) for r in rows]
+
+    def check_corpus(self, corpus_id: str) -> None:
+        with self.db.connection() as conn:
+            check_corpus_providers(conn, corpus_id)
+
+    def check_pipeline(self, corpus_id: str, resolved: Mapping[str, Any]) -> None:
+        from ragcentre.teams import corpus_team
+
+        team_id = corpus_team(self.db, corpus_id)
+        for provider_id in resolved["provider_ids"]:
+            self.for_team(team_id, provider_id)
 
     def spec(self, row: ProviderRow) -> ProviderTypeSpec:
         spec = get_type(row.kind, row.type)
@@ -591,9 +616,11 @@ class ProviderManager:
         return cast("VectorStore", self.instance(provider_id))
 
     @contextlib.contextmanager
-    def lease(self, provider_id: str) -> Iterator[Any]:
+    def lease(self, provider_id: str, *, team_id: str | None = None) -> Iterator[Any]:
         """Keep a provider open through one operation, even if its configuration changes."""
         while True:
+            if team_id is not None:
+                self.for_team(team_id, provider_id)
             instance = self.instance(provider_id)
             with self._lock:
                 cached = self._instances.get(provider_id)

@@ -15,6 +15,7 @@ from ragcentre.errors import Conflict, ErrorCode, GuardError, InvalidPipeline, N
 from ragcentre.hashing import collection_name, new_id
 from ragcentre.locks import index_catalog_lock
 from ragcentre.pipeline.graph import Resolution, resolve_pipeline
+from ragcentre.providers.manager import check_corpus_providers
 from ragcentre.teams import corpus_team
 from ragcentre.timeutil import now_iso
 
@@ -194,6 +195,7 @@ def _ensure_indexes(conn: sqlite3.Connection, corpus_id: str, res: Resolution, n
 
 def create_runs(conn: sqlite3.Connection, corpus_id: str, node_fps: list[str], document_id: str | None = None) -> int:
     """Pending runs for every (active document x node) that has none. Returns how many."""
+    check_corpus_providers(conn, corpus_id)
     now = now_iso()
     created = 0
     for fp in node_fps:
@@ -301,6 +303,7 @@ def on_document_replaced(conn: sqlite3.Connection, corpus_id: str, document_id: 
 def reset_vector_runs(conn: sqlite3.Connection, corpus_id: str, document_id: str | None = None) -> int:
     """Metadata changed or a schema field was added: rewrite index_vector records."""
     # A running run keeps its attempt number, so its (now stale) completion no longer matches.
+    check_corpus_providers(conn, corpus_id)
     sql = (
         "UPDATE node_runs SET status = 'pending', "
         "attempt = CASE WHEN status = 'running' THEN attempt ELSE 0 END, "

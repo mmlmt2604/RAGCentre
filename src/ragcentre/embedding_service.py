@@ -69,7 +69,7 @@ class EmbeddingService:
 
     def embed(self, team_id: str, provider_id: str, role: Role, texts: Sequence[str]) -> EmbedResult:
         require_team(team_id)
-        provider = self.ctx.providers.get(provider_id)
+        provider = self.ctx.providers.for_team(team_id, provider_id)
         if provider.kind != "embedder":
             raise ExecutionError("provider_error", f"{provider.name} is not an embedder", provider=provider.name)
         shas = [sha256_text(t) for t in texts]
@@ -83,7 +83,7 @@ class EmbeddingService:
         result.n_cache_hits = sum(1 for sha in shas if sha in cached)
 
         if misses:
-            with self.ctx.providers.lease(provider_id) as embedder:
+            with self.ctx.providers.lease(provider_id, team_id=team_id) as embedder:
                 batch_size = max(1, int(getattr(embedder, "batch_size", 64)))
                 limit = getattr(embedder, "max_input_chars", None)
                 items = list(misses.items())

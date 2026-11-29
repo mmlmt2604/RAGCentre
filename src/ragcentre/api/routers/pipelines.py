@@ -146,6 +146,7 @@ def retry_failed(
 ) -> api.RetryResult:
     team_id = authz.require_pipeline(ctx, principal, pipeline_id)
     pipeline = get_pipeline(ctx, pipeline_id)
+    ctx.providers.check_pipeline(pipeline["corpus_id"], json.loads(pipeline["resolved"]))
     from ragcentre.timeutil import now_iso
 
     cur = ctx.db.execute(

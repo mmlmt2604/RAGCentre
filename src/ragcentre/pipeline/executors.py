@@ -107,12 +107,13 @@ def execute_parse(ctx: AppContext, claim: Any) -> dict[str, Any]:
         )
     provider_id = route["provider_id"]
     team_id = corpus_team(ctx.db, claim.corpus_id)
+    ctx.providers.for_team(team_id, route["provider_id"])
     cache_key = parse_cache_key(team_id, route["provider_fp"], route["options"], doc["content_sha256"])
     row = ctx.db.one("SELECT blob_sha256 FROM parse_cache WHERE cache_key = ?", (cache_key,))
     if row is not None:
         stats: dict[str, Any] = {"duration_ms": round((time.perf_counter() - started) * 1000, 2), "cache_hit": True}
         return stats
-    with ctx.providers.lease(provider_id) as parser:
+    with ctx.providers.lease(provider_id, team_id=corpus_team(ctx.db, claim.corpus_id)) as parser:
         provider = ctx.providers.get(provider_id)
         if provider.type == "http":
             info = parser.info()
@@ -163,6 +164,7 @@ def _parse_blob(ctx: AppContext, parse_fp: str, document_id: str) -> Any:
     if route is None:
         raise ExecutionError(ErrorCode.UNSUPPORTED_MEDIA_TYPE.value, f"No parse route matches {doc['mime_type']}.")
     team_id = corpus_team(ctx.db, doc["corpus_id"])
+    ctx.providers.for_team(team_id, route["provider_id"])
     cache_key = parse_cache_key(team_id, route["provider_fp"], route["options"], doc["content_sha256"])
     row = ctx.db.one("SELECT blob_sha256 FROM parse_cache WHERE cache_key = ?", (cache_key,))
     if row is None:
@@ -269,7 +271,9 @@ def execute_chunk(ctx: AppContext, claim: Any) -> dict[str, Any]:
     raw_ir = _parse_blob(ctx, parse_fp, claim.document_id)
     ir = normalise_ir(raw_ir)
     provider_id = runtime.get("provider_id")
-    lease = ctx.providers.lease(provider_id) if provider_id else nullcontext()
+    lease = (
+        ctx.providers.lease(provider_id, team_id=corpus_team(ctx.db, claim.corpus_id)) if provider_id else nullcontext()
+    )
     with lease as provider:
         if provider is not None:
             row = ctx.providers.get(provider_id)
@@ -377,7 +381,10 @@ def execute_index_vector(ctx: AppContext, claim: Any) -> dict[str, Any]:
     from ragcentre.stores.base import CollectionSpec, DimensionLimitExceeded
 
     physical = index_row["physical_name"]
-    with document_lock(ctx.settings.data_dir, claim.document_id), ctx.providers.lease(store_provider_id) as store:
+    with (
+        document_lock(ctx.settings.data_dir, claim.document_id),
+        ctx.providers.lease(store_provider_id, team_id=corpus_team(ctx.db, claim.corpus_id)) as store,
+    ):
         if not is_current(ctx, claim):
             return {"duration_ms": 0.0}
         # Ensure the physical collection before recording its dimension; retries also repair
@@ -461,6 +468,7 @@ def _embedded(chunk: Mapping[str, Any]) -> str:
 def execute(ctx: AppContext, claim: Any) -> dict[str, Any]:
     if not is_current(ctx, claim):
         return {"duration_ms": 0.0}
+    ctx.providers.check_corpus(claim.corpus_id)
     node_type = claim.node_type
     if node_type == "parse":
         return execute_parse(ctx, claim)

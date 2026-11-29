@@ -137,6 +137,7 @@ def upload(
     principal: Principal = Depends(get_principal),
 ) -> JSONResponse:
     authz.require_corpus(ctx, principal, corpus_id)
+    ctx.providers.check_corpus(corpus_id)
     content = file.file.read(ctx.settings.max_upload_bytes + 1)
     if len(content) > ctx.settings.max_upload_bytes:
         raise RagError("File is larger than the upload limit.", code=ErrorCode.PAYLOAD_TOO_LARGE, status=413)
@@ -346,6 +347,7 @@ def replace_content(
     principal: Principal = Depends(get_principal),
 ) -> api.Document:
     authz.require_document(ctx, principal, document_id)
+    ctx.providers.check_corpus(_get(ctx, document_id)["corpus_id"])
     content = file.file.read(ctx.settings.max_upload_bytes + 1)
     if len(content) > ctx.settings.max_upload_bytes:
         raise RagError("File exceeds the upload limit.", code=ErrorCode.PAYLOAD_TOO_LARGE, status=413)

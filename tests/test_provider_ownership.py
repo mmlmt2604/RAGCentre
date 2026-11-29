@@ -88,3 +88,25 @@ def test_team_store_paths_are_distinct_derived_and_cannot_be_reassigned(ctx: App
             ctx.providers.update(a.id, {"path": path})
     with pytest.raises(ValidationFailed):
         ctx.providers.create("override", "vector_store", "sqlite_vec", {"path": "custom"}, team_id="team-main")
+
+
+def test_revocation_blocks_cached_calls_uploads_and_queries(ctx: AppContext, client) -> None:
+    from ragcentre.pipeline.planner import create_pipeline
+
+    shared = ctx.providers.create("hash", "embedder", "builtin_hash", {}, shared=True)
+    ctx.providers.grant(shared.id, "team-main")
+    ctx.providers.create("store", "vector_store", "sqlite_vec", {})
+    corpus = _corpus(ctx)
+    raw = _base_pipeline()
+    raw["nodes"][0]["routes"] = [{"mime": "*/*", "provider": "builtin-text"}]
+    pipeline = create_pipeline(ctx, corpus, raw)
+    assert ctx.embeddings.embed("team-main", shared.id, "query", ["cached text"]).n_requests == 1
+    ctx.providers.revoke(shared.id, "team-main")
+    with pytest.raises(ValidationFailed):
+        ctx.embeddings.embed("team-main", shared.id, "query", ["cached text"])
+    before = [tuple(r) for r in ctx.db.all("SELECT * FROM documents")]
+    upload = client.post(f"/v1/corpora/{corpus}/documents", files={"file": ("a.md", b"data", "text/markdown")})
+    assert upload.status_code == 422
+    assert [tuple(r) for r in ctx.db.all("SELECT * FROM documents")] == before
+    query = client.post(f"/v1/corpora/{corpus}/query", json={"query": "x", "pipeline_id": pipeline})
+    assert query.status_code == 422 and "hash" in query.json()["error"]["message"]

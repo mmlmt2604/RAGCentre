@@ -125,7 +125,7 @@ class LlmService:
 
     def complete_all(self, team_id: str, provider_id: str, requests: Sequence[Request]) -> LlmResult:
         require_team(team_id)
-        provider = self.ctx.providers.get(provider_id)
+        provider = self.ctx.providers.for_team(team_id, provider_id)
         if provider.kind != "llm":
             raise ExecutionError("provider_error", f"{provider.name} is not an LLM provider", provider=provider.name)
         keys = [r.key() for r in requests]
@@ -140,7 +140,7 @@ class LlmService:
         if misses:
             result.stats["estimated_tokens"] = self._check_budget(provider, list(misses.values()))
             started = time.perf_counter()
-            with self.ctx.providers.lease(provider_id) as llm:
+            with self.ctx.providers.lease(provider_id, team_id=team_id) as llm:
 
                 def call(item: tuple[str, Request]) -> tuple[str, str, int]:
                     key, request = item

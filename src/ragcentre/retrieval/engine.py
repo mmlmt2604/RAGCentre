@@ -90,7 +90,7 @@ def _mismatch_guard(
         if source["kind"] == "index_vector":
             if index["dim"] is None:
                 raise GuardError(f"Index {source['index']} has not been built yet.", code=ErrorCode.INDEX_NOT_BUILT)
-            with ctx.providers.lease(index["provider_id"]) as store:
+            with ctx.providers.lease(index["provider_id"], team_id=corpus_team(ctx.db, index["corpus_id"])) as store:
                 info = store.collection_info(index["physical_name"])
                 if info is None or info.dim != int(index["dim"]) or info.metric != index["metric"]:
                     raise GuardError(
@@ -113,7 +113,7 @@ def _vector_source(
 ) -> tuple[list[SourceMatch], float]:
     started = time.perf_counter()
     index = _index_row(ctx, corpus_id, source["index_fp"])
-    with ctx.providers.lease(index["provider_id"]) as store:
+    with ctx.providers.lease(index["provider_id"], team_id=corpus_team(ctx.db, index["corpus_id"])) as store:
         raw = store.query(index["physical_name"], vector, source["top_k"], f)
     return (
         [SourceMatch(source["id"], m.id, m.score, rank) for rank, m in enumerate(raw, start=1)],
@@ -196,6 +196,7 @@ def query(
         raise ValidationFailed("That pipeline does not belong to this corpus.")
     resolved = json.loads(pipeline["resolved"])
     team_id = corpus_team(ctx.db, corpus_id)
+    ctx.providers.check_pipeline(corpus_id, resolved)
     schema = json.loads(ctx.db.scalar("SELECT metadata_schema FROM corpora WHERE id = ?", (corpus_id,)))
     f = parse_filter(filter_, schema_types(schema))
     defaults = {name: spec["default"] for name, spec in schema.get("fields", {}).items()}
@@ -330,7 +331,7 @@ def query(
             chunks = chunks[: int(rerank["top_n"])]
             texts = [embedded_text(c["text"], c["context"], c["enrichment"]) for c in chunks]
             started = time.perf_counter()
-            with ctx.providers.lease(rerank["provider_id"]) as reranker:
+            with ctx.providers.lease(rerank["provider_id"], team_id=team_id) as reranker:
                 ranked = _provider_call(
                     ctx, rerank["provider_id"], lambda: reranker.rerank(group_text, texts, len(texts))
                 )

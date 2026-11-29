@@ -9,6 +9,7 @@ from ragcentre.errors import ExecutionError
 from ragcentre.locks import document_lock, index_catalog_lock
 from ragcentre.pipeline.purge import purge_blobs, release_document
 from ragcentre.stores.base import delete_batched
+from ragcentre.teams import corpus_team
 
 
 def _run_delete_document(ctx: Any, payload: dict[str, Any]) -> None:
@@ -30,7 +31,9 @@ def _run_delete_document(ctx: Any, payload: dict[str, Any]) -> None:
                 )
             ]
             if record_ids:
-                with ctx.providers.lease(index["provider_id"]) as store:
+                with ctx.providers.lease(
+                    index["provider_id"], team_id=corpus_team(ctx.db, index["corpus_id"])
+                ) as store:
                     delete_batched(store, index["physical_name"], record_ids)
     with ctx.db.write() as conn:
         blobs = release_document(conn, doc)
@@ -61,7 +64,7 @@ def _run_drop_index(ctx: Any, payload: dict[str, Any]) -> None:
         if shared is None and index["kind"] == "vector":
             # The catalog lock keeps the reference check valid without holding a SQLite write
             # transaction while waiting for a remote store.
-            with ctx.providers.lease(index["provider_id"]) as store:
+            with ctx.providers.lease(index["provider_id"], team_id=corpus_team(ctx.db, index["corpus_id"])) as store:
                 store.drop_collection(index["physical_name"])
         with ctx.db.write() as conn:
             if shared is None and index["kind"] == "fts":

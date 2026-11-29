@@ -116,13 +116,13 @@ def _cache_put(ctx: AppContext, team_id: str, transform_fp: str, query_sha: str,
         )
 
 
-def _generate(ctx: AppContext, t: dict[str, Any], text: str) -> list[str]:
+def _generate(ctx: AppContext, team_id: str, t: dict[str, Any], text: str) -> list[str]:
     provider_id = t["provider_id"]
-    name = ctx.providers.get(provider_id).name
+    name = ctx.providers.for_team(team_id, provider_id).name
     messages = [Message("system", system_prompt(t["mode"], int(t["n"]), t["instructions"])), Message("user", text)]
 
     def call() -> list[str]:
-        with ctx.providers.lease(provider_id) as llm:
+        with ctx.providers.lease(provider_id, team_id=team_id) as llm:
             assert isinstance(llm, LLM)
             completion = llm.complete(messages, max_tokens=max_tokens(t["mode"], int(t["n"])), json_output=True)
         return parse_queries(name, completion.text, text, int(t["n"]), completion.finish_reason)
@@ -144,6 +144,7 @@ def plan(
     require_team(team_id)
     if transform is None or not enabled:
         return QueryPlan(None, [_original(text)], False, None)
+    ctx.providers.for_team(team_id, transform["provider_id"])
     mode = transform["mode"]
     query_sha = sha256_text(text)
     generated = _cache_get(ctx, team_id, transform["fp"], query_sha)
@@ -151,7 +152,7 @@ def plan(
     llm_ms: float | None = None
     if generated is None:
         started = time.perf_counter()
-        generated = _generate(ctx, transform, text)
+        generated = _generate(ctx, team_id, transform, text)
         llm_ms = round((time.perf_counter() - started) * 1000, 2)
         _cache_put(ctx, team_id, transform["fp"], query_sha, generated)
 

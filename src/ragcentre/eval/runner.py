@@ -46,6 +46,7 @@ def create_run(
             raise NotFound(f"Pipeline {pid} was not found.")
         if p["corpus_id"] != dataset["corpus_id"]:
             raise ValidationFailed(f"Pipeline {p['name']} belongs to another corpus than the dataset.")
+        ctx.providers.check_pipeline(p["corpus_id"], json.loads(p["resolved"]))
         if p["archived"]:
             raise GuardError(f"{p['name']} is archived.", code=ErrorCode.PIPELINE_ARCHIVED)
         if not allow_partial:
