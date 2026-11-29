@@ -149,8 +149,8 @@ source are merged by reciprocal rank fusion) and `instructions` (extra text for 
 your documents' vocabulary).
 
 - **Cost.** One language model call before the search of every query that has not been seen before.
-  Answers are cached in the data directory, so a repeated query makes no call and evaluation runs
-  are repeatable. After the model behind a provider changes, run `ragcentre cache clear --transforms`.
+  Answers are cached in the data directory per team, so a repeated query from the same team makes no call
+  and evaluation runs are repeatable. After the model behind a provider changes, run `ragcentre cache clear --transforms`.
 - **Failures are errors.** If the model fails or answers with something unusable, the query fails
   with a 502 naming the provider. It does not quietly search the raw query.
 - **Results.** The response lists the generated queries under `transform`. Each result still has one

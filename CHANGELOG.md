@@ -25,6 +25,15 @@
   The web UI does not send the team header yet, so listing and creating corpora, keys and providers from the
   browser needs it before it works against a server with accounts. This changes the initial database
   migration: recreate a data directory made by an earlier build.
+- Isolate pipelines and caches per team. The owning team of a corpus is part of every node fingerprint, the
+  parse cache key, and the key of the embedding, language-model and query-transform caches, so one team's
+  document text and queries are never sent to a provider through another team's node, never answered from
+  another team's cache, and never reported as a cache hit. Before this, two teams that built the same
+  configuration on providers with the same model and settings shared a node, and the second team's text went
+  to the first team's endpoint. The cost is that two teams on one shared provider each pay for the same
+  text; raw uploaded files stay stored once. This changes node fingerprints, the initial database migration
+  and the cache file layout: recreate a data directory made by an earlier build. A cache file in the old
+  layout is emptied when the server starts, and spend counts are kept.
 - Remove the `RAGCENTRE_API_TOKEN` server credential and the `admin_token` principal. Nothing reads the
   variable now, and `GET /v1/auth/whoami` no longer reports `kind: "admin_token"`. Create the first
   account in the browser on a loopback bind, or with `ragcentre account init` (in Compose,
