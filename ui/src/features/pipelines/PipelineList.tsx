@@ -13,6 +13,7 @@ import { Time } from "../../components/Time";
 import { count, percent } from "../../lib/format";
 import { NODE_LABEL, sortPipelines } from "./model";
 import { PipelinePanel } from "./PipelinePanel";
+import { IfCan } from "../auth/IfCan";
 
 type Filter = "all" | PipelineState;
 
@@ -96,9 +97,11 @@ export function PipelineList() {
           >
             Compare{checked.length ? ` ${checked.length}/2` : ""}
           </Button>
-          <ButtonLink to={`/corpora/${corpusId}/pipelines/new`} variant="primary" icon={Plus}>
-            New pipeline
-          </ButtonLink>
+          <IfCan capability="corpus:write">
+            <ButtonLink to={`/corpora/${corpusId}/pipelines/new`} variant="primary" icon={Plus}>
+              New pipeline
+            </ButtonLink>
+          </IfCan>
         </header>
 
         <div className="pl-toolbar">
@@ -145,9 +148,11 @@ export function PipelineList() {
               icon={Workflow}
               title="No pipelines yet"
               action={
-                <ButtonLink to={`/corpora/${corpusId}/pipelines/new`} variant="primary" icon={Plus}>
-                  New pipeline
-                </ButtonLink>
+                <IfCan capability="corpus:write">
+                  <ButtonLink to={`/corpora/${corpusId}/pipelines/new`} variant="primary" icon={Plus}>
+                    New pipeline
+                  </ButtonLink>
+                </IfCan>
               }
             >
               <p>A pipeline turns this corpus's documents into searchable indexes: parse, chunk, embed and index, then a retrieval recipe on top.</p>

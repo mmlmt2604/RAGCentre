@@ -9,6 +9,8 @@ import { count } from "../../lib/format";
 import { useToast } from "../../lib/toast";
 import { NewRun } from "./NewRun";
 import { UploadDataset } from "./UploadDataset";
+import { IfCan } from "../auth/IfCan";
+import { useCan } from "../auth/workspaceContext";
 
 const RUN_STATE = { pending: "pending", running: "running", finished: "succeeded", failed: "failed" } as const;
 
@@ -21,7 +23,9 @@ export function EvalHome() {
   const datasets = useDatasets(corpusId);
   const runs = useEvalRuns(corpusId);
   const pipelines = usePipelines(corpusId);
-  const panel = params.get("panel") ?? (params.get("compare") ? "run" : null);
+  const canWrite = useCan("corpus:write");
+  // A link that opens a form for someone who cannot use it opens nothing.
+  const panel = canWrite ? (params.get("panel") ?? (params.get("compare") ? "run" : null)) : null;
   const base = `/corpora/${corpusId}/eval`;
   const setPanel = (p: string | null) =>
     setParams(
@@ -47,12 +51,14 @@ export function EvalHome() {
           <p className="page-head__sub">Ask the same questions of several pipelines and see, with confidence intervals, which one finds the answers.</p>
         </div>
         <span className="page-head__spacer" />
-        <Button icon={Upload} onClick={() => setPanel(panel === "upload" ? null : "upload")} aria-expanded={panel === "upload"}>
-          Upload dataset
-        </Button>
-        <Button variant="primary" icon={Play} disabled={!ds.length} title={ds.length ? undefined : "Upload a dataset first"} onClick={() => setPanel(panel === "run" ? null : "run")} aria-expanded={panel === "run"}>
-          New run
-        </Button>
+        <IfCan capability="corpus:write">
+          <Button icon={Upload} onClick={() => setPanel(panel === "upload" ? null : "upload")} aria-expanded={panel === "upload"}>
+            Upload dataset
+          </Button>
+          <Button variant="primary" icon={Play} disabled={!ds.length} title={ds.length ? undefined : "Upload a dataset first"} onClick={() => setPanel(panel === "run" ? null : "run")} aria-expanded={panel === "run"}>
+            New run
+          </Button>
+        </IfCan>
       </header>
 
       {panel === "upload" ? (
@@ -136,9 +142,11 @@ export function EvalHome() {
             icon={Upload}
             title="No datasets yet"
             action={
-              <Button variant="primary" icon={Upload} onClick={() => setPanel("upload")}>
-                Upload dataset
-              </Button>
+              <IfCan capability="corpus:write">
+                <Button variant="primary" icon={Upload} onClick={() => setPanel("upload")}>
+                  Upload dataset
+                </Button>
+              </IfCan>
             }
           >
             <p>A dataset is a list of questions, each naming the documents (and optionally pages or text) that answer it.</p>

@@ -169,3 +169,12 @@ export function ArchivedTeam({ team, others, onChoose, onCheck }: { team: TeamRe
     </div>
   );
 }
+
+/** Shown for the moment between opening something of another team and acting in that team. */
+export function TeamSwitching() {
+  return (
+    <p className="auth-loading page-pad" role="status">
+      <span className="rc-spinner" aria-hidden /> Switching team…
+    </p>
+  );
+}

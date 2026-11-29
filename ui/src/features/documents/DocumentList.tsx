@@ -14,6 +14,7 @@ import { nextStep } from "../../lib/errors";
 import { bytes, count } from "../../lib/format";
 import { useToast } from "../../lib/toast";
 import { mimeLabel, orderedPipelines, shortName, stage, type Staged } from "./model";
+import { useCan } from "../auth/workspaceContext";
 import { UploadPanel } from "./UploadPanel";
 
 type StateFilter = "all" | "failed" | "running" | "pending" | "succeeded";
@@ -38,6 +39,7 @@ export function DocumentList() {
   const replacer = useRef<HTMLInputElement>(null);
   const replaceTarget = useRef<Document | null>(null);
   const del = useDeleteDocument();
+  const canWrite = useCan("corpus:write");
 
   // The filename text is component state and re-applied on every URL change: the search params of
   // the last render can lag behind a just-finished navigation (React Router renders them in a
@@ -93,7 +95,7 @@ export function DocumentList() {
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    addFiles(e.dataTransfer.files);
+    if (canWrite) addFiles(e.dataTransfer.files);
   };
 
   const replaceFile = async (file: File) => {
@@ -118,7 +120,7 @@ export function DocumentList() {
     <div
       className="docs"
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
+        if (!canWrite || !e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setDragging(true);
       }}
@@ -149,15 +151,17 @@ export function DocumentList() {
       <header className="pl-head">
         <div className="pl-head__title">
           <h1>Documents</h1>
-          {corpus.data ? <p className="pl-head__summary">{count(corpus.data.document_count)} in {corpus.data.name}. Drop files anywhere on this page to upload.</p> : null}
+          {corpus.data ? <p className="pl-head__summary">{count(corpus.data.document_count)} in {corpus.data.name}.{canWrite ? " Drop files anywhere on this page to upload." : ""}</p> : null}
         </div>
         <span className="pl-head__spacer" />
-        <Button variant="primary" icon={Upload} onClick={() => picker.current?.click()}>
-          Upload files
-        </Button>
+        {canWrite ? (
+          <Button variant="primary" icon={Upload} onClick={() => picker.current?.click()}>
+            Upload files
+          </Button>
+        ) : null}
       </header>
 
-      {staged.length && corpus.data ? <UploadPanel corpus={corpus.data} items={staged} setItems={setStaged} onAddMore={() => picker.current?.click()} /> : null}
+      {canWrite && staged.length && corpus.data ? <UploadPanel corpus={corpus.data} items={staged} setItems={setStaged} onAddMore={() => picker.current?.click()} /> : null}
 
       {!empty ? (
         <div className="pl-toolbar">
@@ -192,12 +196,14 @@ export function DocumentList() {
           icon={FileText}
           title="No documents yet"
           action={
-            <Button variant="primary" icon={Upload} onClick={() => picker.current?.click()}>
-              Upload files
-            </Button>
+            canWrite ? (
+              <Button variant="primary" icon={Upload} onClick={() => picker.current?.click()}>
+                Upload files
+              </Button>
+            ) : undefined
           }
         >
-          <p>Upload files here, or drag them onto this page. Each document is processed by every pipeline in the corpus.</p>
+          <p>{canWrite ? "Upload files here, or drag them onto this page. Each document is processed by every pipeline in the corpus." : "An editor or owner uploads documents to this corpus."}</p>
           <p>Plain text and Markdown work with the built-in parser; PDFs and other formats need a parser service.</p>
         </EmptyState>
       ) : (
@@ -274,9 +280,11 @@ export function DocumentList() {
                     })}
                     <td className="rc-col-tight">
                       <span className="docs-actions">
+                        {canWrite ? <>
                         <IconButton icon={Pencil} label={`Edit metadata of ${d.filename}`} onClick={() => navigate(`/corpora/${corpusId}/documents/${d.id}?edit=1`)} />
                         <IconButton icon={Replace} label={`Replace the file of ${d.filename}`} onClick={() => { replaceTarget.current = d; replacer.current?.click(); }} />
                         <IconButton icon={Trash2} label={`Delete ${d.filename}`} onClick={() => { del.reset(); setDeleting(d); }} />
+                        </> : null}
                       </span>
                     </td>
                   </tr>

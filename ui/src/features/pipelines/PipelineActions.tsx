@@ -8,6 +8,7 @@ import { ConfirmDialog } from "../../components/Dialog";
 import { nextStep } from "../../lib/errors";
 import { percent, plural } from "../../lib/format";
 import { useToast } from "../../lib/toast";
+import { useCan } from "../auth/workspaceContext";
 
 function message(e: unknown): string {
   return e instanceof ApiError ? e.message : String(e);
@@ -16,6 +17,7 @@ function message(e: unknown): string {
 /** Set active (confirming when not ready), retry failed runs, archive (confirming; 409 explained). */
 export function PipelineActions({ corpusId, pipeline, failedRuns, activeName }: { corpusId: string; pipeline: Pipeline; failedRuns: number; activeName: string | null }) {
   const retry = useRetryFailed();
+  const canWrite = useCan("corpus:write");
   const archive = useArchivePipeline();
   const setActive = useSetActivePipeline();
   const toast = useToast();
@@ -34,6 +36,7 @@ export function PipelineActions({ corpusId, pipeline, failedRuns, activeName }: 
     );
 
   const archiveErr = archive.error instanceof ApiError ? archive.error : null;
+  if (!canWrite) return null;
   return (
     <>
       {!pipeline.is_active && !pipeline.archived ? (

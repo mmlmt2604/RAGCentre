@@ -17,6 +17,7 @@ import { useToast } from "../../lib/toast";
 import { inputsOf, nodeSummary } from "./graph";
 import { PipelineActions } from "./PipelineActions";
 import { PipelineGraph, type GraphNode } from "./PipelineGraph";
+import { IfCan } from "../auth/IfCan";
 
 const ORDER: RunState[] = ["succeeded", "running", "pending", "blocked", "failed"];
 
@@ -136,9 +137,11 @@ function Detail({ p, status, statusError, corpusId, documentCount, back }: { p: 
           </div>
         </dl>
         <div className="prov-detail__actions">
-          <ButtonLink to={`${base}/pipelines/new?from=${p.id}`} icon={Copy} variant="primary">
-            Clone
-          </ButtonLink>
+          <IfCan capability="corpus:write">
+            <ButtonLink to={`${base}/pipelines/new?from=${p.id}`} icon={Copy} variant="primary">
+              Clone
+            </ButtonLink>
+          </IfCan>
           <span className="pl-compare">
             <GitCompareArrows size={14} aria-hidden />
             <Select aria-label="Compare with" value="" onChange={(e) => e.target.value && navigate(`${base}/pipelines/compare?a=${p.id}&b=${e.target.value}`)}>
@@ -280,6 +283,7 @@ function Failures({ failures, corpusId, pipelineId, loading }: { failures: NodeR
                   </td>
                   <td className="muted nowrap">{f.finished_at ? <Time iso={f.finished_at} compact /> : "—"}</td>
                   <td className="rc-col-tight">
+                    <IfCan capability="corpus:write">
                     <Button
                       size="sm"
                       icon={RotateCw}
@@ -293,6 +297,7 @@ function Failures({ failures, corpusId, pipelineId, loading }: { failures: NodeR
                     >
                       Retry
                     </Button>
+                    </IfCan>
                   </td>
                 </tr>
               ))}

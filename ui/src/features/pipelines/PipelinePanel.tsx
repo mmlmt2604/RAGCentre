@@ -13,6 +13,8 @@ import { Time } from "../../components/Time";
 import { useToast } from "../../lib/toast";
 import { count, percent, plural } from "../../lib/format";
 import { NODE_LABEL } from "./model";
+import { IfCan } from "../auth/IfCan";
+import { useWorkspace } from "../auth/workspaceContext";
 
 interface Diagnostic {
   key: string;
@@ -50,6 +52,7 @@ export function PipelinePanel({
 }) {
   const status = usePipelineStatus(pipeline?.id);
   const retry = useRetryFailed();
+  const can = useWorkspace().can;
   const archive = useArchivePipeline();
   const setActive = useSetActivePipeline();
   const toast = useToast();
@@ -125,13 +128,15 @@ export function PipelinePanel({
         <ButtonLink to={`${base}/${pipeline.id}`} icon={ExternalLink}>
           Open
         </ButtonLink>
-        <ButtonLink to={`${base}/new?from=${pipeline.id}`} icon={Copy}>
-          Clone
-        </ButtonLink>
+        <IfCan capability="corpus:write">
+          <ButtonLink to={`${base}/new?from=${pipeline.id}`} icon={Copy}>
+            Clone
+          </ButtonLink>
+        </IfCan>
         <ButtonLink to={`${base}/compare?a=${pipeline.id}`} icon={GitCompareArrows}>
           Compare with…
         </ButtonLink>
-        {!pipeline.is_active && !pipeline.archived ? (
+        {!pipeline.is_active && !pipeline.archived && can("corpus:write") ? (
           <Button icon={Star} loading={setActive.isPending && confirm === null} onClick={() => doActivate(false)}>
             Make active
           </Button>
@@ -190,7 +195,7 @@ export function PipelinePanel({
             ) : null}
           </ul>
         )}
-        {failed > 0 ? (
+        {failed > 0 && can("corpus:write") ? (
           <Button variant="primary" icon={RotateCw} loading={retry.isPending} onClick={doRetry} className="pl-retry">
             Retry {plural(failed, "failed run")}
           </Button>
@@ -231,7 +236,7 @@ export function PipelinePanel({
         </ol>
       </section>
 
-      {!pipeline.archived ? (
+      {!pipeline.archived && can("corpus:write") ? (
         <section className="pl-panel__danger" aria-label="Danger zone">
           <Button variant="danger" icon={Archive} onClick={() => setConfirm("archive")}>
             Archive pipeline

@@ -17,6 +17,7 @@ import { bytes } from "../../lib/format";
 import { useToast } from "../../lib/toast";
 import { ChunksTab } from "./ChunksTab";
 import { IngestionTab } from "./IngestionTab";
+import { useCan } from "../auth/workspaceContext";
 import { MetadataFields } from "./MetadataFields";
 import { buildMetadata, metadataView, metaDraft, mimeLabel, shortName } from "./model";
 import { ParsedTab } from "./ParsedTab";
@@ -57,6 +58,7 @@ function Detail({ doc, corpus, back }: { doc: Document; corpus: Corpus; back: Re
   const toast = useToast();
   const invalidate = useInvalidateDocuments();
   const del = useDeleteDocument();
+  const canWrite = useCan("corpus:write");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const replacer = useRef<HTMLInputElement>(null);
   const [replacing, setReplacing] = useState(false);
@@ -151,13 +153,17 @@ function Detail({ doc, corpus, back }: { doc: Document; corpus: Corpus; back: Re
           >
             Download
           </Button>
-          <Button icon={Replace} loading={replacing} disabled={doc.status !== "active"} onClick={() => replacer.current?.click()}>
-            Replace file
-          </Button>
+          {canWrite ? (
+            <Button icon={Replace} loading={replacing} disabled={doc.status !== "active"} onClick={() => replacer.current?.click()}>
+              Replace file
+            </Button>
+          ) : null}
           <span className="page-head__spacer" />
-          <Button variant="danger" icon={Trash2} disabled={doc.status !== "active"} onClick={() => { del.reset(); setConfirmDelete(true); }}>
-            Delete
-          </Button>
+          {canWrite ? (
+            <Button variant="danger" icon={Trash2} disabled={doc.status !== "active"} onClick={() => { del.reset(); setConfirmDelete(true); }}>
+              Delete
+            </Button>
+          ) : null}
         </div>
       </header>
 
@@ -217,6 +223,7 @@ function Detail({ doc, corpus, back }: { doc: Document; corpus: Corpus; back: Re
 function MetadataSection({ doc, corpus, editing, setEditing }: { doc: Document; corpus: Corpus; editing: boolean; setEditing: (on: boolean) => void }) {
   const schema = corpus.metadata_schema;
   const patch = usePatchDocument(doc.id);
+  const canWrite = useCan("corpus:write");
   const toast = useToast();
   const [draft, setDraft] = useState(() => metaDraft(doc, schema));
   const [attrs, setAttrs] = useState(() => JSON.stringify(doc.attributes, null, 2));
@@ -262,13 +269,13 @@ function MetadataSection({ doc, corpus, editing, setEditing }: { doc: Document; 
       <div className="section-head">
         <h2 id="meta-title">Metadata</h2>
         <span className="page-head__spacer" />
-        {!editing ? (
+        {!editing && canWrite ? (
           <Button size="sm" icon={Pencil} onClick={start} disabled={doc.status !== "active"}>
             Edit metadata
           </Button>
         ) : null}
       </div>
-      {editing ? (
+      {editing && canWrite ? (
         <div className="meta-edit">
           <p className="prov-section__desc">Metadata fields come from the corpus schema and can be used in query filters. Attributes are free JSON returned with results, not filterable.</p>
           <MetadataFields schema={schema} draft={draft} onChange={setDraft} errors={errors} disabled={patch.isPending} />

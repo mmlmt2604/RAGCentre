@@ -11,10 +11,12 @@ import { nextStep } from "../../lib/errors";
 import { useToast } from "../../lib/toast";
 import { SchemaEditor } from "./SchemaEditor";
 import { buildSchema, type DraftField } from "./schemaDraft";
+import { useCan } from "../auth/workspaceContext";
 
 export function CorpusSettings() {
   const { corpusId = "" } = useParams();
   const corpus = useCorpus(corpusId);
+  const canWrite = useCan("corpus:write");
   if (corpus.isError) return <div className="page-pad"><ErrorState error={corpus.error} onRetry={() => void corpus.refetch()} /></div>;
   const c = corpus.data;
   return (
@@ -29,8 +31,14 @@ export function CorpusSettings() {
         </>
       ) : (
         <>
-          <RenameForm key={`name-${c.id}`} c={c} />
-          <SchemaForm key={`schema-${c.id}-${Object.keys(c.metadata_schema.fields).join(",")}`} c={c} />
+          {canWrite ? (
+            <>
+              <RenameForm key={`name-${c.id}`} c={c} />
+              <SchemaForm key={`schema-${c.id}-${Object.keys(c.metadata_schema.fields).join(",")}`} c={c} />
+            </>
+          ) : (
+            <ReadOnlySettings c={c} />
+          )}
           <section className="form-section" aria-labelledby="about-title">
             <h2 id="about-title">About</h2>
             <dl className="facts-list">
@@ -50,6 +58,34 @@ export function CorpusSettings() {
         </>
       )}
     </div>
+  );
+}
+
+/** What a viewer sees of the settings: the name and the metadata fields, with nothing to change. */
+function ReadOnlySettings({ c }: { c: Corpus }) {
+  const fields = Object.entries(c.metadata_schema.fields);
+  return (
+    <>
+      <section className="form-section" aria-labelledby="name-title">
+        <h2 id="name-title">Name</h2>
+        <p>{c.name}</p>
+        <p className="form-section__desc">Editors and owners change a corpus's name and metadata fields.</p>
+      </section>
+      <section className="form-section" aria-labelledby="schema-title">
+        <h2 id="schema-title">Metadata fields</h2>
+        {fields.length ? (
+          <ul className="plain-list">
+            {fields.map(([name, f]) => (
+              <li key={name}>
+                <span className="mono">{name}</span> <span className="muted">{String((f as { type?: string }).type ?? "")}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">No metadata fields.</p>
+        )}
+      </section>
+    </>
   );
 }
 

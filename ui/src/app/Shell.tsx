@@ -6,7 +6,7 @@ import { useCorpus, useHealth } from "../api/hooks";
 import { StatusIndicator } from "../components/Status";
 import type { Capability } from "../features/auth/capabilities";
 import { ROLE_LABEL } from "../features/auth/capabilities";
-import { ArchivedTeam } from "../features/auth/screens";
+import { ArchivedTeam, TeamSwitching } from "../features/auth/screens";
 import { useResourceTeam } from "../features/auth/useResourceTeam";
 import { useSignOut } from "../features/auth/useSignOut";
 import { ScopeBoundary } from "../features/auth/Workspace";
@@ -307,15 +307,6 @@ export function Shell() {
     <ScopeBoundary>
       <Frame />
     </ScopeBoundary>
-  );
-}
-
-/** Shown for the moment between opening something of another team and acting in that team. */
-export function TeamSwitching() {
-  return (
-    <p className="auth-loading page-pad" role="status">
-      <span className="rc-spinner" aria-hidden /> Switching team…
-    </p>
   );
 }
 

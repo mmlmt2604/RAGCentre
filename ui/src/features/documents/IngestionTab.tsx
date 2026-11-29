@@ -10,6 +10,7 @@ import { Time } from "../../components/Time";
 import { duration } from "../../lib/format";
 import { useToast } from "../../lib/toast";
 import { NODE_LABEL } from "../pipelines/model";
+import { IfCan } from "../auth/IfCan";
 
 /** What a run's stats say, in words. */
 function statsText(run: NodeRun | undefined): string {
@@ -90,6 +91,7 @@ export function IngestionTab({ doc, corpus, pipelines }: { doc: Document; corpus
                           <div className="ing-error">
                             <code>{run?.error_code ?? n.error_code}</code>
                             {run?.error_message ? <p>{run.error_message}</p> : null}
+                            <IfCan capability="corpus:write">
                             <Button
                               size="sm"
                               icon={RotateCw}
@@ -103,6 +105,7 @@ export function IngestionTab({ doc, corpus, pipelines }: { doc: Document; corpus
                             >
                               Retry
                             </Button>
+                            </IfCan>
                           </div>
                         ) : n.status === "blocked" ? (
                           <span className="ing-blocked">

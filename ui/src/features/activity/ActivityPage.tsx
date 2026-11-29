@@ -9,6 +9,7 @@ import { StatusIndicator } from "../../components/Status";
 import { Time } from "../../components/Time";
 import { useToast } from "../../lib/toast";
 import { NODE_LABEL } from "../pipelines/model";
+import { IfCan } from "../auth/IfCan";
 
 type StateFilter = "all" | RunState;
 
@@ -173,9 +174,11 @@ function RunRow({ r, corpusName, pipelineName, retrying, onRetry }: { r: NodeRun
       <td className="muted nowrap">{r.started_at ? <Time iso={r.started_at} compact /> : "—"}</td>
       <td className="rc-col-tight">
         {r.status === "failed" ? (
-          <Button size="sm" icon={RotateCw} loading={retrying} onClick={onRetry}>
-            Retry
-          </Button>
+          <IfCan capability="corpus:write">
+            <Button size="sm" icon={RotateCw} loading={retrying} onClick={onRetry}>
+              Retry
+            </Button>
+          </IfCan>
         ) : null}
       </td>
     </tr>

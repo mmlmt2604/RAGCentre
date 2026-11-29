@@ -9,6 +9,7 @@ import { ErrorState, SkeletonRows } from "../../components/States";
 import { Badge } from "../../components/Status";
 import { keySettings } from "../../lib/configSchema";
 import { count } from "../../lib/format";
+import { IfCan } from "../auth/IfCan";
 import { FoundShims } from "../ocr/FoundShims";
 import { OcrIndicator, OcrServiceStatus } from "../ocr/OcrIndicator";
 import { isProblem } from "../ocr/model";
@@ -38,9 +39,11 @@ export function ProviderList() {
           <p className="page-head__sub">The services your pipelines call. Pipelines refer to them by name.</p>
         </div>
         <span className="page-head__spacer" />
-        <ButtonLink to="/providers/new" variant="primary" icon={Plus}>
-          New provider
-        </ButtonLink>
+        <IfCan capability="providers:manage">
+          <ButtonLink to="/providers/new" variant="primary" icon={Plus}>
+            New provider
+          </ButtonLink>
+        </IfCan>
       </header>
 
       {providers.isError && !providers.data ? (
@@ -59,9 +62,11 @@ export function ProviderList() {
                 </h2>
                 <p className="prov-group__blurb">{label.blurb}</p>
                 <span className="page-head__spacer" />
-                <ButtonLink to={`/providers/new?kind=${kind}`} size="sm" variant="ghost" icon={Plus}>
-                  Add {label.one.toLowerCase()}
-                </ButtonLink>
+                <IfCan capability="providers:manage">
+                  <ButtonLink to={`/providers/new?kind=${kind}`} size="sm" variant="ghost" icon={Plus}>
+                    Add {label.one.toLowerCase()}
+                  </ButtonLink>
+                </IfCan>
               </header>
               {parsers && providers.data ? <FoundShims showEmpty onAdded={(p) => setAdded(p.id)} /> : null}
               {providers.data && rows.length === 0 ? null : (

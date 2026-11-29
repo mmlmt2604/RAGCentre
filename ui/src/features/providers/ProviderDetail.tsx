@@ -24,6 +24,9 @@ import { configFields, humanize, initialValues, limitSchema, SERVER_FIELDS, toCo
 import { nextStep } from "../../lib/errors";
 import { duration, plural } from "../../lib/format";
 import { useToast } from "../../lib/toast";
+import { useResourceTeam } from "../auth/useResourceTeam";
+import { TeamSwitching } from "../auth/screens";
+import { useCan } from "../auth/workspaceContext";
 import { OcrPanel } from "../ocr/OcrPanel";
 import { KIND_LABEL, isManaged } from "./model";
 import { SecretInput, type SecretDraft } from "./SecretInput";
@@ -35,6 +38,8 @@ export function ProviderDetail() {
   const types = useProviderTypes();
   const p = provider.data;
   const type = types.data?.items.find((t) => t.kind === p?.kind && t.type === p?.type);
+  // A provider of another team switches the team first, so its controls are never the wrong team's.
+  const inTeam = useResourceTeam(p && "team_id" in p ? p.team_id : null, p?.name ?? "This provider");
 
   if (provider.isError) {
     return (
@@ -44,6 +49,7 @@ export function ProviderDetail() {
       </div>
     );
   }
+  if (p && !inTeam) return <TeamSwitching />;
   if (!p || !type) {
     return (
       <div className="page-pad">
@@ -75,6 +81,7 @@ function BackLink() {
 
 function Detail({ p, type }: { p: Provider; type: ProviderType }) {
   const test = useTestProvider(p.id);
+  const manage = useCan("providers:manage");
   const capabilities = (p.config.capabilities as StoreCapabilities | undefined) ?? type.capabilities;
   const fields = useMemo(() => configFields(limitSchema(type.config_schema, p.team_id ? type.team_config_limits : {})), [type, p.team_id]);
   const permanentKeys = new Set(type.fingerprint_fields);
@@ -112,7 +119,7 @@ function Detail({ p, type }: { p: Provider; type: ProviderType }) {
             </dd>
           </div>
         </dl>
-        <div className="prov-detail__actions">
+        {manage ? <div className="prov-detail__actions">
           <Button variant="primary" icon={PlugZap} loading={test.isPending} onClick={() => test.mutate()}>
             Test connection
           </Button>
@@ -131,7 +138,7 @@ function Detail({ p, type }: { p: Provider; type: ProviderType }) {
           </ButtonLink>
           <span className="page-head__spacer" />
           <DeleteAction p={p} />
-        </div>
+        </div> : <p className="form-section__desc">Ask an owner of the team to test, change or delete this provider.</p>}
       </header>
 
       {p.kind === "parser" && p.type === "http" ? <OcrPanel provider={p} /> : null}
@@ -140,7 +147,7 @@ function Detail({ p, type }: { p: Provider; type: ProviderType }) {
 
       {capabilities ? <StoreCapabilitiesPanel caps={capabilities} immutable={[]} /> : null}
 
-      {operational.length ? <SettingsForm p={p} fields={operational} /> : null}
+      {manage && operational.length ? <SettingsForm p={p} fields={operational} /> : null}
 
       {locked.length || serverSet.length ? (
         <section className="prov-section" aria-labelledby="perm-title">
@@ -163,7 +170,7 @@ function Detail({ p, type }: { p: Provider; type: ProviderType }) {
         </section>
       ) : null}
 
-      {type.secret_keys.length ? <Secrets p={p} keys={type.secret_keys} /> : null}
+      {manage && type.secret_keys.length ? <Secrets p={p} keys={type.secret_keys} /> : null}
     </div>
   );
 }

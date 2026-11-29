@@ -10,6 +10,7 @@ import { Time } from "../../components/Time";
 import { nextStep } from "../../lib/errors";
 import { count } from "../../lib/format";
 import { useToast } from "../../lib/toast";
+import { IfCan } from "../auth/IfCan";
 
 /** A dataset's questions and their targets. Read-only; it can be deleted. */
 export function DatasetDetail() {
@@ -42,13 +43,17 @@ export function DatasetDetail() {
               ) : null}
             </div>
             <div className="prov-detail__actions">
-              <ButtonLink to={`${base}?panel=run&dataset=${datasetId}`} variant="primary" icon={Play}>
-                Run on this dataset
-              </ButtonLink>
+              <IfCan capability="corpus:write">
+                <ButtonLink to={`${base}?panel=run&dataset=${datasetId}`} variant="primary" icon={Play}>
+                  Run on this dataset
+                </ButtonLink>
+              </IfCan>
               <span className="page-head__spacer" />
-              <Button variant="danger" icon={Trash2} onClick={() => { del.reset(); setConfirm(true); }} disabled={!ds.data}>
-                Delete dataset
-              </Button>
+              <IfCan capability="corpus:write">
+                <Button variant="danger" icon={Trash2} onClick={() => { del.reset(); setConfirm(true); }} disabled={!ds.data}>
+                  Delete dataset
+                </Button>
+              </IfCan>
             </div>
           </>
         )}

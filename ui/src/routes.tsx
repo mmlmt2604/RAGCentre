@@ -7,6 +7,7 @@ import { AccountPage } from "./features/auth/Account";
 import { AuthLayout } from "./features/auth/AuthLayout";
 import { Login } from "./features/auth/Login";
 import { RequireAuth } from "./features/auth/RequireAuth";
+import { RequireCan } from "./features/auth/RequireCan";
 import { Setup } from "./features/auth/Setup";
 import { CorpusNew } from "./features/corpora/CorpusNew";
 import { CorpusSettings } from "./features/corpora/CorpusSettings";
@@ -46,12 +47,12 @@ export const routes: RouteObject[] = [
             element: <PageLayout />,
             children: [
               { index: true, element: wrap(<CorpusList />) },
-              { path: "corpora/new", element: wrap(<CorpusNew />) },
+              { path: "corpora/new", element: wrap(<RequireCan capability="corpus:write" what="create corpora"><CorpusNew /></RequireCan>) },
               { path: "providers", element: wrap(<ProviderList />) },
-              { path: "providers/new", element: wrap(<ProviderNew />) },
+              { path: "providers/new", element: wrap(<RequireCan capability="providers:manage" what="add providers"><ProviderNew /></RequireCan>) },
               { path: "providers/:providerId", element: wrap(<ProviderDetail />) },
               { path: "activity", element: wrap(<ActivityPage />) },
-              { path: "admin", element: wrap(<AdminPage />) },
+              { path: "admin", element: wrap(<RequireCan capability="system:admin" what="open server administration"><AdminPage /></RequireCan>) },
               { path: "account", element: wrap(<AccountPage />) },
               { path: "*", element: <NotFound /> },
             ],
@@ -64,7 +65,7 @@ export const routes: RouteObject[] = [
               { path: "documents", element: wrap(<DocumentList />) },
               { path: "documents/:documentId", element: wrap(<DocumentDetail />) },
               { path: "pipelines", element: wrap(<PipelineList />) },
-              { path: "pipelines/new", element: wrap(<PipelineBuilder />) },
+              { path: "pipelines/new", element: wrap(<RequireCan capability="corpus:write" what="build pipelines"><PipelineBuilder /></RequireCan>) },
               { path: "pipelines/compare", element: wrap(<PipelineDiff />) },
               { path: "pipelines/:pipelineId", element: wrap(<PipelineDetail />) },
               { path: "query", element: wrap(<QueryPlayground />) },

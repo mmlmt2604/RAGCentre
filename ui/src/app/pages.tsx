@@ -5,6 +5,8 @@ import { useCorpora } from "../api/hooks";
 import { ButtonLink } from "../components/Button";
 import { EmptyState, ErrorState, SkeletonRows } from "../components/States";
 import { StatusIndicator } from "../components/Status";
+import { IfCan } from "../features/auth/IfCan";
+import { useWorkspace } from "../features/auth/workspaceContext";
 import { Time } from "../components/Time";
 import { count, percent } from "../lib/format";
 
@@ -56,14 +58,19 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: u
 
 export function CorpusList() {
   const corpora = useCorpora();
+  const { active, can } = useWorkspace();
+  const mayManage = can("providers:manage");
+  const mayWrite = can("corpus:write");
   return (
     <div className="page-pad">
       <header className="page-head">
         <h1>Corpora</h1>
         <span className="page-head__spacer" />
-        <ButtonLink to="/corpora/new" variant="primary" icon={Plus}>
-          New corpus
-        </ButtonLink>
+        <IfCan capability="corpus:write">
+          <ButtonLink to="/corpora/new" variant="primary" icon={Plus}>
+            New corpus
+          </ButtonLink>
+        </IfCan>
       </header>
       {corpora.isError && !corpora.data ? (
         <ErrorState error={corpora.error} onRetry={() => void corpora.refetch()} />
@@ -73,17 +80,27 @@ export function CorpusList() {
           title="No corpora yet"
           action={
             <span className="inline-gap">
-              <ButtonLink to="/?setup" variant="primary" icon={Sparkles}>
-                Guided setup
-              </ButtonLink>
-              <ButtonLink to="/corpora/new" icon={Plus}>
-                New corpus
-              </ButtonLink>
+              {mayManage ? (
+                <ButtonLink to="/?setup" variant="primary" icon={Sparkles}>
+                  Guided setup
+                </ButtonLink>
+              ) : null}
+              {mayWrite ? (
+                <ButtonLink to="/corpora/new" variant={mayManage ? undefined : "primary"} icon={Plus}>
+                  New corpus
+                </ButtonLink>
+              ) : null}
             </span>
           }
         >
           <p>A corpus is a set of documents that you search together. Pipelines, queries and evaluations all belong to one corpus.</p>
-          <p>Guided setup picks a parser, embedder and vector store, creates a corpus and its first pipeline, and takes about two minutes.</p>
+          {mayManage ? (
+            <p>Guided setup picks a parser, embedder and vector store, creates a corpus and its first pipeline, and takes about two minutes.</p>
+          ) : mayWrite ? (
+            <p>Create a corpus to start. To build pipelines you need providers: ask an owner to set up providers for {active.name}.</p>
+          ) : (
+            <p>An editor or owner of {active.name} creates corpora.</p>
+          )}
         </EmptyState>
       ) : (
         <div className="panel">
