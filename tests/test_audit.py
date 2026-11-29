@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -177,3 +178,65 @@ def test_purge_enforces_the_size_cap_oldest_first(ctx: AppContext) -> None:
 def test_no_cap_pressure_purges_nothing(ctx: AppContext) -> None:
     _seed(ctx, 20)
     assert audit.purge(ctx) == audit.Purged(0, 0)
+
+
+# ---- retention through the garbage collector and the worker's idle time ---------------------------------
+
+
+def test_gc_counts_on_a_dry_run_and_purges_on_a_real_run(ctx: AppContext) -> None:
+    from ragcentre.pipeline.gc import collect
+
+    _seed(ctx, 4, at=after(-181 * 86400))
+    _seed(ctx, 2)
+    ctx.db.execute("INSERT INTO team_query_counts VALUES ('team-main', ?, 'key', 7)", (after(-400 * 86400)[:13],))
+    preview = collect(ctx, dry_run=True)
+    assert (preview.audit_event_count, preview.audit_counter_count) == (4, 1)
+    assert ctx.db.scalar("SELECT COUNT(*) FROM audit_events") == 6
+    real = collect(ctx, dry_run=False)
+    assert (real.audit_event_count, real.audit_counter_count) == (4, 1)
+    assert ctx.db.scalar("SELECT COUNT(*) FROM audit_events") == 2
+    assert ctx.db.scalar("SELECT COUNT(*) FROM team_query_counts") == 0
+
+
+def test_gc_applies_the_size_cap_oldest_first(ctx: AppContext) -> None:
+    from ragcentre.pipeline.gc import collect
+
+    _seed(ctx, 200)
+    ids = [r["id"] for r in _rows(ctx)]
+    ctx.settings = ctx.settings.with_(audit_max_bytes=audit.stored_bytes(ctx) // 2)
+    result = collect(ctx, dry_run=False)
+    left = [r["id"] for r in _rows(ctx)]
+    assert 0 < result.audit_event_count < 200 and left == ids[-len(left) :]
+
+
+def test_a_scheduled_purge_runs_at_most_once_an_hour(ctx: AppContext) -> None:
+    now = [0.0]
+    ctx.audit.clock = lambda: now[0]
+    _seed(ctx, 3, at=after(-181 * 86400))
+    audit.purge_if_due(ctx)
+    assert ctx.db.scalar("SELECT COUNT(*) FROM audit_events") == 0
+    _seed(ctx, 3, at=after(-181 * 86400))
+    now[0] += 3599
+    audit.purge_if_due(ctx)
+    assert ctx.db.scalar("SELECT COUNT(*) FROM audit_events") == 3
+    now[0] += 2
+    audit.purge_if_due(ctx)
+    assert ctx.db.scalar("SELECT COUNT(*) FROM audit_events") == 0
+
+
+def test_startup_applies_retention(tmp_path: Path) -> None:
+    from ragcentre.context import open_context
+    from ragcentre.settings import Settings
+
+    settings = Settings(data_dir=tmp_path, workers=0, discovery_urls="off")
+    first = open_context(settings)
+    try:
+        _seed(first, 2, at=after(-181 * 86400))
+        _seed(first, 1)
+    finally:
+        first.close()
+    second = open_context(settings)
+    try:
+        assert second.db.scalar("SELECT COUNT(*) FROM audit_events") == 1
+    finally:
+        second.close()

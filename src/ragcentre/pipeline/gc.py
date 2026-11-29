@@ -24,6 +24,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from ragcentre import audit
 from ragcentre.context import AppContext
 from ragcentre.pipeline.planner import enqueue_task
 
@@ -39,6 +40,8 @@ class GcResult:
     node_count: int = 0
     blob_count: int = 0
     blob_bytes: int = 0
+    audit_event_count: int = 0
+    audit_counter_count: int = 0
 
 
 def _live_pairs(conn: Any) -> set[tuple[str, str]]:
@@ -122,6 +125,9 @@ def collect(ctx: AppContext, *, dry_run: bool = True) -> GcResult:
             orphans.append((sha, stat.st_size))
     result.blob_count = len(orphans)
     result.blob_bytes = sum(size for _, size in orphans)
+    # Audit rows past their retention (age, then the size cap): counted on a dry run, removed otherwise.
+    purged = audit.purge(ctx, dry_run=dry_run)
+    result.audit_event_count, result.audit_counter_count = purged.events, purged.counters
     if not dry_run:
         with ctx.db.write() as conn:
             for sha, _ in orphans:

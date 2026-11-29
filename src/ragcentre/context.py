@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from ragcentre import __version__
+from ragcentre import __version__, audit
 from ragcentre.db.connection import Database
 from ragcentre.db.migrate import migrate, migrate_cache, verify
 from ragcentre.providers.egress import checked_http_client
@@ -72,6 +72,7 @@ class AppContext:
         migrate_cache(self.cache)
         self._bootstrap()
         self._check_security_settings()
+        audit.purge_quietly(self)
 
     def _check_security_settings(self) -> None:
         from ragcentre.errors import ValidationFailed

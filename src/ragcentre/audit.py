@@ -245,9 +245,22 @@ class RateWindow:
 
 @dataclass
 class AuditLog:
-    """Per-process state of the audit log: the cap on denied rows."""
+    """Per-process state of the audit log: the cap on denied rows and when retention last ran."""
 
     denied: RateWindow = field(default_factory=RateWindow)
+    purge_interval: float = 3600.0
+    clock: Callable[[], float] = time.monotonic
+    _next_purge: float = 0.0
+    _purge_lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def purge_due(self) -> bool:
+        """Whether an hour has passed in this process since the last scheduled purge (claims the slot)."""
+        with self._purge_lock:
+            now = self.clock()
+            if now < self._next_purge:
+                return False
+            self._next_purge = now + self.purge_interval
+            return True
 
 
 def record(
@@ -398,3 +411,19 @@ def purge(ctx: AppContext, *, dry_run: bool = False) -> Purged:
                 conn.execute(f"SELECT coalesce(SUM({_COUNT_SIZE}), 0) FROM team_query_counts").fetchone()[0]
             )
     return Purged(int(events), int(counters))
+
+
+def purge_if_due(ctx: AppContext) -> None:
+    """Run retention at most once an hour per process, from a worker's idle time. Never raises."""
+    if not ctx.audit.purge_due():
+        return
+    purge_quietly(ctx)
+
+
+def purge_quietly(ctx: AppContext) -> None:
+    try:
+        purged = purge(ctx)
+        if purged.events or purged.counters:
+            log.info("audit retention applied", extra={"events": purged.events, "counters": purged.counters})
+    except Exception as exc:
+        log.warning("audit retention failed", extra={"error": type(exc).__name__})

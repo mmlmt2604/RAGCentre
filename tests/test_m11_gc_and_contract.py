@@ -54,7 +54,15 @@ def test_gc_dry_run_then_collect(ctx: AppContext, client: TestClient) -> None:
     cid, keep, other = _two_pipelines(ctx, client)
     # Nothing is garbage while both pipelines are live.
     empty = client.post("/v1/admin/gc").json()
-    assert empty == {"dry_run": True, "indexes": [], "node_count": 0, "blob_count": 0, "blob_bytes": 0}
+    assert empty == {
+        "dry_run": True,
+        "indexes": [],
+        "node_count": 0,
+        "blob_count": 0,
+        "blob_bytes": 0,
+        "audit_event_count": 0,
+        "audit_counter_count": 0,
+    }
 
     ctx.db.execute("UPDATE corpora SET active_pipeline_id = ? WHERE id = ?", (keep, cid))
     archive_pipeline(ctx, other)

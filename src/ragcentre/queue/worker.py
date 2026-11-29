@@ -6,6 +6,7 @@ import logging
 import threading
 from typing import TYPE_CHECKING, Any
 
+from ragcentre import audit
 from ragcentre.errors import ExecutionError
 from ragcentre.queue.claims import (
     claim_run,
@@ -54,6 +55,7 @@ class Worker:
                 idle = 0.0
                 self._execute_task(task, worker_id)
                 continue
+            audit.purge_if_due(self.ctx)
             idle = min(idle + self.ctx.settings.idle_sleep_seconds, self.ctx.settings.max_idle_sleep_seconds)
             self.stop_event.wait(idle)
 

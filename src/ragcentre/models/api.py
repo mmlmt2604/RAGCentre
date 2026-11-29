@@ -835,6 +835,8 @@ class GcReport(ResponseModel):
     node_count: int
     blob_count: int
     blob_bytes: int
+    audit_event_count: int
+    audit_counter_count: int
 
 
 # ---------- Teams ----------
