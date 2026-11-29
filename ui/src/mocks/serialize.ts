@@ -12,6 +12,7 @@ import type {
 } from "../api/types";
 import {
   MAX_ATTEMPTS,
+  MOCK_TEAM_ID,
   activeDocs,
   blockingRun,
   effectiveStatus,
@@ -71,6 +72,7 @@ export function pipeline(state: MockState, p: PipelineRec, index: RunIndex): Pip
 export function corpus(state: MockState, c: CorpusRec, index: RunIndex): Corpus {
   return {
     id: c.id,
+    team_id: MOCK_TEAM_ID,
     name: c.name,
     metadata_schema: c.metadata_schema,
     active_pipeline_id: c.active_pipeline_id,

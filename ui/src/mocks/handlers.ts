@@ -81,10 +81,11 @@ export const handlers = [
   http.get("/v1/auth/config", route(({ state }) => HttpResponse.json(auth.authConfig(state)), { public: true })),
   http.get("/v1/auth/whoami", route(({ state, request }) => HttpResponse.json(auth.whoami(state, request)), { public: true })),
   http.post("/v1/auth/setup", route(async (ctx) => {
-    const b = await body<{ username: string; display_name?: string; password: string }>(ctx);
+    const b = await body<{ username: string; display_name?: string; password: string; team_name?: string }>(ctx);
     if (ctx.state.account) return err(403, "setup_unavailable", "An account already exists; sign in instead.");
     if ((b.password ?? "").length < auth.MIN_PASSWORD_LENGTH)
       return err(422, "validation_error", "Invalid request: password: must be at least 15 characters.");
+    if (!(b.team_name ?? "").trim()) return err(422, "validation_error", "Give the team a name.");
     auth.createAccount(ctx.state, b.username, b.display_name ?? "", b.password);
     return HttpResponse.json({ csrf: auth.MOCK_CSRF, user: auth.me(ctx.state) }, { status: 201 });
   }, { public: true })),

@@ -86,7 +86,7 @@ export interface PipelineSummary {
   created_at: ISODate;
 }
 export interface Corpus {
-  id: UUID; name: string; metadata_schema: MetadataSchema;
+  id: UUID; team_id: UUID; name: string; metadata_schema: MetadataSchema;
   active_pipeline_id: UUID | null; document_count: number;
   pipelines: PipelineSummary[];              // non-archived only
   created_at: ISODate;
@@ -309,7 +309,7 @@ export interface AuthConfig {
 }
 export interface WhoAmI { scope: "full" | "read" | "none"; kind: "key" | "session" | "none" }
 export interface Me { id: UUID; username: string; display_name: string; is_platform_admin: boolean }
-export interface SetupRequest { username: string; display_name?: string; password: string }
+export interface SetupRequest { username: string; display_name?: string; password: string; team_name: string }
 export interface LoginRequest { username: string; password: string }
 export interface PasswordChangeRequest { current_password: string; new_password: string }
 export interface CsrfToken { token: string }

@@ -30,6 +30,7 @@ describe("authentication", () => {
     await screen.findByRole("heading", { name: "Create your account" });
 
     await user.type(screen.getByLabelText("Username"), "alice");
+    await user.type(screen.getByLabelText("Team name"), "Support");
     await user.type(screen.getByLabelText("Password"), "correct-horse-battery-staple");
     await user.type(screen.getByLabelText("Confirm password"), "correct-horse-battery-staple");
     await user.click(screen.getByRole("button", { name: "Create account" }));

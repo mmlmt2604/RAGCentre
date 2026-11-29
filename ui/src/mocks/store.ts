@@ -21,6 +21,9 @@ import type {
 import { fp } from "./hash";
 import { TRANSFORM_IMPL } from "./transform";
 
+/** The single team every mock corpus belongs to; the UI has no team screens yet. */
+export const MOCK_TEAM_ID = "00000000-0000-4000-8000-00000000a001";
+
 export interface CorpusRec {
   id: string;
   name: string;

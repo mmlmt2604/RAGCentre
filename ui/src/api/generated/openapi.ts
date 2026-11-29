@@ -875,6 +875,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Teams */
+        get: operations["get_teams_v1_teams_get"];
+        put?: never;
+        /** Post Team */
+        post: operations["post_team_v1_teams_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Team */
+        get: operations["get_team_v1_teams__team_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Team
+         * @description Change a team's name, slug, status or external group mapping. Only the fields sent change.
+         */
+        patch: operations["patch_team_v1_teams__team_id__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1067,12 +1106,16 @@ export interface components {
             name: string;
             /** Pipelines */
             pipelines: components["schemas"]["PipelineSummary"][];
+            /** Team Id */
+            team_id: string;
         };
         /** CorpusCreate */
         CorpusCreate: {
             metadata_schema?: components["schemas"]["MetadataSchema-Input"];
             /** Name */
             name: string;
+            /** Team Id */
+            team_id?: string | null;
         };
         /** CorpusPatch */
         CorpusPatch: {
@@ -1837,6 +1880,13 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** Page[Team] */
+        Page_Team_: {
+            /** Items */
+            items: components["schemas"]["Team"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** ParseNodeOut */
         ParseNodeOut: {
             /** Id */
@@ -2345,6 +2395,8 @@ export interface components {
             display_name?: string;
             /** Password */
             password: string;
+            /** Team Name */
+            team_name: string;
             /** Username */
             username: string;
         };
@@ -2415,6 +2467,51 @@ export interface components {
             message: string;
             /** Ms */
             ms: number;
+        };
+        /** Team */
+        Team: {
+            /** Created At */
+            created_at: string;
+            /** External Allow Owner */
+            external_allow_owner: boolean;
+            /** External Default Role */
+            external_default_role: ("viewer" | "editor" | "owner") | null;
+            /** External Group */
+            external_group: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "archived";
+        };
+        /** TeamCreate */
+        TeamCreate: {
+            /** Name */
+            name: string;
+            /** Slug */
+            slug?: string | null;
+        };
+        /**
+         * TeamPatch
+         * @description A partial update: only the fields that are sent change. ``external_*`` accept null to clear.
+         */
+        TeamPatch: {
+            /** External Default Role */
+            external_default_role?: ("viewer" | "editor" | "owner") | null;
+            /** External Group */
+            external_group?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Slug */
+            slug?: string | null;
+            /** Status */
+            status?: ("active" | "archived") | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -2778,7 +2875,10 @@ export interface operations {
                 limit?: number;
                 cursor?: string | null;
             };
-            header?: never;
+            header?: {
+                /** @description Team id or slug */
+                "X-RAGCentre-Team-ID"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2807,7 +2907,10 @@ export interface operations {
     create_corpus_v1_corpora_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Team id or slug */
+                "X-RAGCentre-Team-ID"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4411,6 +4514,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderTestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_teams_v1_teams_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Team_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_team_v1_teams_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_v1_teams__team_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_team_v1_teams__team_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
                 };
             };
             /** @description Validation Error */

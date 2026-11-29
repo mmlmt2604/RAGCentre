@@ -15,6 +15,7 @@ export function Setup() {
   const me = useMe();
   const setup = useSetup();
   const [username, setUsername] = useState("");
+  const [teamName, setTeamName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -27,12 +28,12 @@ export function Setup() {
   const usernameError = trimmed && !USERNAME_RE.test(trimmed) ? "Lowercase letters, digits, dots, dashes and underscores; at least 3 characters." : null;
   const passwordError = password.length > 0 && password.length < 15 ? "At least 15 characters." : null;
   const confirmError = confirm && confirm !== password ? "Passwords do not match." : null;
-  const blocked = !trimmed || !password || Boolean(usernameError || passwordError || confirmError);
+  const blocked = !trimmed || !teamName.trim() || !password || Boolean(usernameError || passwordError || confirmError);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (blocked) return;
-    setup.mutate({ username: trimmed, display_name: displayName.trim(), password }, { onSuccess: () => navigate("/", { replace: true }) });
+    setup.mutate({ username: trimmed, display_name: displayName.trim(), password, team_name: teamName.trim() }, { onSuccess: () => navigate("/", { replace: true }) });
   };
 
   const error = setup.error instanceof ApiError ? setup.error : null;
@@ -45,6 +46,9 @@ export function Setup() {
       </header>
       <Field label="Username" hint="Used to sign in. Lowercase letters, digits, dots, dashes and underscores." error={usernameError}>
         {(a) => <TextInput {...a} mono value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus data-autofocus />}
+      </Field>
+      <Field label="Team name" hint="Your corpora belong to this team. You can add more teams later.">
+        {(a) => <TextInput {...a} value={teamName} onChange={(e) => setTeamName(e.target.value)} autoComplete="organization" />}
       </Field>
       <Field label="Display name" hint="Optional.">
         {(a) => <TextInput {...a} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" />}
