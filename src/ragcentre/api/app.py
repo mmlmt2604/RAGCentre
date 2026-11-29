@@ -13,9 +13,10 @@ from starlette._utils import get_route_path
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.websockets import WebSocketClose
 
 from ragcentre import __version__
-from ragcentre.api.policy import POLICY, Policy, PolicyTable, RoutePolicy
+from ragcentre.api.policy import POLICY, WEBSOCKET, Policy, PolicyTable, RoutePolicy
 from ragcentre.api.principal import NONE, READ, csrf_valid, resolve_principal
 from ragcentre.api.routers import ROUTERS
 from ragcentre.api.ui import UiApp, is_api_path
@@ -84,7 +85,8 @@ class RequestGuard:
 
     Resolves one of three credential types to a principal: the legacy ``RAGCENTRE_API_TOKEN``
     (full), a named API key (read or full), or a browser session cookie (full). What each route
-    requires is read from the policy table in :mod:`ragcentre.api.policy`.
+    requires is read from the policy table in :mod:`ragcentre.api.policy`. Only HTTP and lifespan
+    scopes pass; a WebSocket is refused unless the table lists its path.
     """
 
     def __init__(self, app: ASGIApp, ctx: AppContext, policy: PolicyTable = POLICY) -> None:
@@ -105,9 +107,32 @@ class RequestGuard:
     def _auth_required(self) -> bool:
         return self.ctx.settings.api_token is not None or self.ctx.accounts.has_accounts()
 
+    async def _websocket(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Pass a WebSocket only when the table lists its path and the credential meets the entry's policy.
+
+        A cookie session is refused even then: browsers send cookies on cross-site sockets and no
+        listed route has an Origin check yet.
+        """
+        entry = self._entry(scope, WEBSOCKET)
+        principal = resolve_principal(self.ctx, Headers(scope=scope))
+        scope["ragcentre_principal"] = principal
+        allowed = entry is not None
+        if entry is not None and entry.policy is not Policy.PUBLIC and self._auth_required():
+            allowed = principal.kind in {"key", "admin_token"} and (
+                principal.scope != READ or entry.policy is Policy.READ
+            )
+        if not allowed:
+            await WebSocketClose(code=1008)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket":
+            await self._websocket(scope, receive, send)
+            return
         if scope["type"] != "http":
-            await self.app(scope, receive, send)
+            if scope["type"] == "lifespan":
+                await self.app(scope, receive, send)
             return
 
         if is_api_path(get_route_path(scope)):

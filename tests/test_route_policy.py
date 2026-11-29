@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import re
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from starlette.applications import Starlette
 from starlette.routing import BaseRoute, Mount, Route, WebSocketRoute
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from ragcentre.api.app import create_app
+from ragcentre.accounts import SESSION_COOKIE
+from ragcentre.api.app import RequestGuard, create_app
 from ragcentre.api.policy import POLICY, ROUTES, UI_TEMPLATE, WEBSOCKET, Policy, PolicyTable, RoutePolicy
 from ragcentre.api.ui import UiApp, is_api_path
+from ragcentre.context import AppContext, open_context
+from ragcentre.settings import Settings
 
 # Path parameters that are names, not stored resources, so a route needs no id entry for them.
 NON_ID_PATH_PARAMS = {"key", "path"}
@@ -118,3 +127,96 @@ def test_public_routes_outside_v1_are_the_built_ui_reads() -> None:
     assert POLICY.lookup("GET", "/assets/app.js") is not None
     assert POLICY.lookup("POST", "/assets/app.js") is None
     assert POLICY.lookup("GET", "/v1/unlisted") is None
+
+
+@pytest.fixture
+def ctx_with_account(tmp_path: Path) -> Iterator[tuple[AppContext, dict[str, str]]]:
+    ctx = open_context(Settings(data_dir=tmp_path, workers=0, discovery_urls="off"))
+    try:
+        user = ctx.accounts.create_account("ws-policy", "", "ws-policy-password")
+        session, _ = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
+        yield (
+            ctx,
+            {
+                "session": session,
+                "full": ctx.accounts.create_key("ws-full", "full")["key"],
+                "read": ctx.accounts.create_key("ws-read", "read")["key"],
+            },
+        )
+    finally:
+        ctx.close()
+
+
+def _connect(app: Any, path: str, headers: dict[str, str] | None = None) -> str:
+    """Open a WebSocket and report whether the guard let it through."""
+    with TestClient(app) as client:
+        try:
+            with client.websocket_connect(path, headers=headers or {}) as socket:
+                return str(socket.receive_text())
+        except WebSocketDisconnect:
+            return "refused"
+
+
+async def _hello(socket: WebSocket) -> None:
+    await socket.accept()
+    await socket.send_text("hello")
+    await socket.close()
+
+
+def test_an_unlisted_websocket_route_refuses_an_anonymous_peer(
+    ctx_with_account: tuple[AppContext, dict[str, str]],
+) -> None:
+    ctx, secrets = ctx_with_account
+    app = create_app(ctx)
+    app.add_api_websocket_route("/v1/throwaway-socket", _hello)
+    assert _connect(app, "/v1/throwaway-socket") == "refused"
+    assert _connect(app, "/v1/throwaway-socket", {"Authorization": f"Bearer {secrets['full']}"}) == "refused"
+
+
+def test_an_unlisted_websocket_route_is_refused_even_before_any_account_exists(tmp_path: Path) -> None:
+    ctx = open_context(Settings(data_dir=tmp_path, workers=0, discovery_urls="off"))
+    try:
+        app = create_app(ctx)
+        app.add_api_websocket_route("/v1/throwaway-socket", _hello)
+        assert _connect(app, "/v1/throwaway-socket") == "refused"
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize(
+    ("policy", "credential", "expected"),
+    [
+        (Policy.PUBLIC, None, "hello"),
+        (Policy.FULL, None, "refused"),
+        (Policy.FULL, "full", "hello"),
+        (Policy.FULL, "read", "refused"),
+        (Policy.FULL, "session", "refused"),
+        (Policy.READ, "read", "hello"),
+        (Policy.READ, "session", "refused"),
+    ],
+)
+def test_a_listed_websocket_route_follows_its_policy(
+    ctx_with_account: tuple[AppContext, dict[str, str]], policy: Policy, credential: str | None, expected: str
+) -> None:
+    ctx, secrets = ctx_with_account
+    table = PolicyTable([RoutePolicy(WEBSOCKET, "/v1/listed-socket", policy)])
+    inner = Starlette(routes=[WebSocketRoute("/v1/listed-socket", _hello)])
+    headers = {}
+    if credential == "session":
+        headers["Cookie"] = f"{SESSION_COOKIE}={secrets['session']}"
+    elif credential is not None:
+        headers["Authorization"] = f"Bearer {secrets[credential]}"
+    assert _connect(RequestGuard(inner, ctx, table), "/v1/listed-socket", headers) == expected
+
+
+def test_lifespan_still_reaches_the_application(ctx_with_account: tuple[AppContext, dict[str, str]]) -> None:
+    ctx, _ = ctx_with_account
+    started: list[bool] = []
+
+    @asynccontextmanager
+    async def lifespan(_: Starlette) -> AsyncIterator[None]:
+        started.append(True)
+        yield
+
+    with TestClient(RequestGuard(Starlette(lifespan=lifespan), ctx)):
+        assert started == [True]
