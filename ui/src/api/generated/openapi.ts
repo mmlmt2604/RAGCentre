@@ -115,7 +115,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Me */
+        /**
+         * Me
+         * @description The signed-in user with their teams and roles.
+         */
         get: operations["me_v1_auth_me_get"];
         put?: never;
         post?: never;
@@ -577,7 +580,10 @@ export interface paths {
         /** List Keys */
         get: operations["list_keys_v1_keys_get"];
         put?: never;
-        /** Create Key */
+        /**
+         * Create Key
+         * @description Mint a key pinned to the team the request is addressed to.
+         */
         post: operations["create_key_v1_keys_post"];
         delete?: never;
         options?: never;
@@ -628,7 +634,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retry Run */
+        /**
+         * Retry Run
+         * @description Queue a node run again. The caller's rights are settled first; the update changes only that run.
+         */
         post: operations["retry_run_v1_node_runs__run_id__retry_post"];
         delete?: never;
         options?: never;
@@ -786,7 +795,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Providers */
+        /**
+         * List Providers
+         * @description Every provider for a platform administrator; the built-in one for a team owner (providers are
+         *     platform-owned until teams own providers).
+         */
         get: operations["list_providers_v1_providers_get"];
         put?: never;
         /** Create Provider */
@@ -1655,8 +1668,24 @@ export interface components {
             id: string;
             /** Is Platform Admin */
             is_platform_admin: boolean;
+            /** Memberships */
+            memberships: components["schemas"]["Membership"][];
             /** Username */
             username: string;
+        };
+        /** Membership */
+        Membership: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "viewer" | "editor" | "owner";
+            /** Team Id */
+            team_id: string;
+            /** Team Name */
+            team_name: string;
+            /** Team Slug */
+            team_slug: string;
         };
         /** MetadataSchema */
         "MetadataSchema-Input": {
@@ -2545,6 +2574,10 @@ export interface components {
              * @enum {string}
              */
             scope: "full" | "read" | "none";
+            /** Team Id */
+            team_id: string | null;
+            /** Team Name */
+            team_name: string | null;
         };
         /** WindowDocument */
         WindowDocument: {
@@ -3860,7 +3893,10 @@ export interface operations {
     list_keys_v1_keys_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Team id or slug */
+                "X-RAGCentre-Team-ID"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3875,12 +3911,24 @@ export interface operations {
                     "application/json": components["schemas"]["Page_ApiKey_"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     create_key_v1_keys_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Team id or slug */
+                "X-RAGCentre-Team-ID"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4241,7 +4289,10 @@ export interface operations {
                 limit?: number;
                 cursor?: string | null;
             };
-            header?: never;
+            header?: {
+                /** @description Team id or slug */
+                "X-RAGCentre-Team-ID"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4270,7 +4321,10 @@ export interface operations {
     create_provider_v1_providers_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Team id or slug */
+                "X-RAGCentre-Team-ID"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
