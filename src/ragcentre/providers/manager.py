@@ -78,6 +78,8 @@ class ProviderRow:
     fingerprint: str
     created_at: str
     updated_at: str
+    team_id: str | None = None
+    shared: bool = False
     secrets_reset: bool = False
 
     @classmethod
@@ -91,11 +93,13 @@ class ProviderRow:
             fingerprint=row["fingerprint"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            team_id=row["team_id"],
+            shared=bool(row["shared"]),
         )
 
     @property
     def builtin(self) -> bool:
-        return BUILTIN_PROVIDERS.get(self.name) == (self.kind, self.type)
+        return self.team_id is None and not self.shared and BUILTIN_PROVIDERS.get(self.name) == (self.kind, self.type)
 
 
 def _validation(exc: ValidationError, prefix: str = "config") -> ValidationFailed:
@@ -168,8 +172,56 @@ class ProviderManager:
         return None if row is None else ProviderRow.from_row(row)
 
     def by_name(self, name: str) -> ProviderRow | None:
-        row = self.db.one("SELECT * FROM providers WHERE name = ?", (name,))
-        return None if row is None else ProviderRow.from_row(row)
+        """Unscoped management lookup. Ambiguous names never select an arbitrary owner."""
+        rows = self.db.all("SELECT * FROM providers WHERE name = ?", (name,))
+        if len(rows) > 1:
+            raise Conflict(f"Provider name {name!r} is ambiguous. Use its id.")
+        return None if not rows else ProviderRow.from_row(rows[0])
+
+    def available(self, team_id: str) -> list[ProviderRow]:
+        rows = self.db.all(
+            "SELECT p.* FROM providers p WHERE p.team_id = ? OR "
+            "(p.team_id IS NULL AND ((p.name = 'builtin-text' AND p.shared = 0) OR "
+            "(p.shared = 1 AND EXISTS (SELECT 1 FROM provider_team_access a "
+            "WHERE a.provider_id = p.id AND a.team_id = ?)))) ORDER BY p.kind, p.name",
+            (team_id, team_id),
+        )
+        return [ProviderRow.from_row(r) for r in rows]
+
+    def for_team(self, team_id: str, provider_id: str) -> ProviderRow:
+        row = self.get(provider_id)
+        if (
+            row.team_id == team_id
+            or row.builtin
+            or (
+                row.shared
+                and self.db.scalar(
+                    "SELECT 1 FROM provider_team_access WHERE provider_id = ? AND team_id = ?", (row.id, team_id)
+                )
+            )
+        ):
+            return row
+        raise ValidationFailed(f"Provider {row.name!r} is not available to this team.")
+
+    def grant(self, provider_id: str, team_id: str) -> None:
+        with self.db.write() as conn:
+            row = self.get(provider_id)
+            if not row.shared or row.team_id is not None:
+                raise ValidationFailed("Only shared providers can be enabled for a team.")
+            if not conn.execute("SELECT 1 FROM teams WHERE id = ?", (team_id,)).fetchone():
+                raise NotFound(f"Team {team_id} was not found.")
+            if any(p.name == row.name and p.id != row.id for p in self.available(team_id)):
+                raise Conflict(f"A provider named {row.name!r} already exists.")
+            conn.execute(
+                "INSERT OR IGNORE INTO provider_team_access (provider_id, team_id) VALUES (?, ?)",
+                (provider_id, team_id),
+            )
+
+    def revoke(self, provider_id: str, team_id: str) -> None:
+        self.get(provider_id)
+        self.db.execute(
+            "DELETE FROM provider_team_access WHERE provider_id = ? AND team_id = ?", (provider_id, team_id)
+        )
 
     def list(self) -> list[ProviderRow]:
         rows = self.db.all("SELECT * FROM providers ORDER BY kind, name")
@@ -205,15 +257,32 @@ class ProviderManager:
             states[row["key"]] = {"source": row["source"], "set": usable, "env_var": env_var if usable else None}
         return states
 
-    def usage_counts(self) -> dict[str, int]:
+    def usage_counts(self, team_id: str | None = None) -> dict[str, int]:
         rows = self.db.all(
             "SELECT j.value AS provider_id, COUNT(DISTINCT p.id) AS n "
-            "FROM pipelines p, json_each(p.resolved, '$.provider_ids') j "
-            "WHERE p.archived = 0 GROUP BY j.value"
+            "FROM pipelines p JOIN corpora c ON c.id = p.corpus_id, json_each(p.resolved, '$.provider_ids') j "
+            "WHERE p.archived = 0" + (" AND c.team_id = ?" if team_id is not None else "") + " GROUP BY j.value",
+            (team_id,) if team_id is not None else (),
         )
         return {r["provider_id"]: int(r["n"]) for r in rows}
 
     # ---- writing ------------------------------------------------------------------------------
+
+    def _team_store_path(
+        self,
+        type_: str,
+        name: str,
+        team_id: str,
+        submitted: Mapping[str, Any],
+        stored: dict[str, Any],
+    ) -> None:
+        local = type_ == "sqlite_vec" or (type_ == "chroma" and stored.get("mode") == "local")
+        if not local:
+            return
+        derived = f"{team_id}/{name}"
+        if submitted.get("path") is not None and submitted["path"] != derived:
+            raise ValidationFailed("Team store paths are assigned automatically; omit path.")
+        stored["path"] = derived
 
     def _validate_destinations(self, type_: str, config: dict[str, Any]) -> None:
         validate_store_path(self.ctx.settings.data_dir, type_, config)
@@ -230,7 +299,38 @@ class ProviderManager:
             endpoint_config.pop("url", None)
         validate_destination(endpoint_config, self.ctx.settings.egress_allow)
 
-    def create(self, name: str, kind: str, type_: str, config: Mapping[str, Any]) -> ProviderRow:
+    def create(
+        self,
+        name: str,
+        kind: str,
+        type_: str,
+        config: Mapping[str, Any],
+        *,
+        team_id: str | None = None,
+        shared: bool = False,
+    ) -> ProviderRow:
+        builtin = BUILTIN_PROVIDERS.get(name) == (kind, type_) and not config
+        if name in BUILTIN_PROVIDERS and (not builtin or team_id is not None or shared):
+            raise Conflict(f"A provider named {name!r} already exists.")
+        if shared and team_id is not None:
+            raise ValidationFailed("Shared providers belong to the platform.")
+        if not shared and not builtin and team_id is None:
+            teams = self.db.all("SELECT id FROM teams WHERE status = 'active'")
+            if len(teams) != 1:
+                raise ValidationFailed("Choose the team that owns this provider.")
+            team_id = teams[0]["id"]
+        if team_id is not None and not self.db.scalar("SELECT 1 FROM teams WHERE id = ?", (team_id,)):
+            raise NotFound(f"Team {team_id} was not found.")
+
+        def check_name() -> None:
+            if team_id is None:
+                duplicate = self.db.scalar("SELECT 1 FROM providers WHERE team_id IS NULL AND name = ?", (name,))
+            else:
+                duplicate = any(p.name == name for p in self.available(team_id))
+            if duplicate:
+                raise Conflict(f"A provider named {name!r} already exists.")
+
+        check_name()
         if not NAME_RE.match(name):
             raise ValidationFailed(
                 "Provider names use lowercase letters, digits and hyphens, start with a letter, "
@@ -248,6 +348,11 @@ class ProviderManager:
         except ValidationError as exc:
             raise _validation(exc) from None
         stored: dict[str, Any] = {**model.model_dump(mode="json"), **spec.fixed_config}
+        if team_id is not None:
+            self._team_store_path(type_, name, team_id, config, stored)
+            model = spec.config_model.model_validate(
+                {k: v for k, v in stored.items() if k in spec.config_model.model_fields}
+            )
         self._validate_destinations(type_, stored)
         provider_id = new_id()
         if spec.captured_fields:
@@ -258,16 +363,15 @@ class ProviderManager:
                 stored["capabilities"] = info.capabilities
             if "options_schema" in spec.captured_fields and info.options_schema is not None:
                 stored["options_schema"] = info.options_schema
-        if self.by_name(name) is not None:
-            raise Conflict(f"A provider named {name!r} already exists.")
         now = now_iso()
         fingerprint = fingerprint_for(spec, provider_id, stored)
         try:
             with self.db.write() as conn:
+                check_name()
                 conn.execute(
-                    "INSERT INTO providers (id, name, kind, type, config, fingerprint, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (provider_id, name, kind, type_, json.dumps(stored), fingerprint, now, now),
+                    "INSERT INTO providers (id, name, team_id, shared, kind, type, config, fingerprint, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (provider_id, name, team_id, int(shared), kind, type_, json.dumps(stored), fingerprint, now, now),
                 )
         except sqlite3.IntegrityError:
             raise Conflict(f"A provider named {name!r} already exists.") from None
@@ -332,6 +436,8 @@ class ProviderManager:
         for key in permanent:
             if key in row.config:
                 stored[key] = row.config[key]
+        if row.team_id is not None:
+            self._team_store_path(row.type, row.name, row.team_id, patch, stored)
         self._validate_destinations(row.type, stored)
         assert fingerprint_for(spec, row.id, stored) == row.fingerprint, "operational change altered fingerprint"
         with self.db.write() as conn:

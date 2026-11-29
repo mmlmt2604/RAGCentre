@@ -27,6 +27,13 @@ CREATE TABLE providers (
 CREATE UNIQUE INDEX providers_platform_name ON providers (name) WHERE team_id IS NULL;
 CREATE INDEX providers_team ON providers (team_id);
 
+CREATE TABLE provider_team_access (
+  provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+  team_id TEXT NOT NULL REFERENCES teams(id),
+  PRIMARY KEY (provider_id, team_id)
+);
+CREATE INDEX provider_team_access_team ON provider_team_access (team_id, provider_id);
+
 CREATE TABLE provider_secrets (
   provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
   key TEXT NOT NULL,                      -- e.g. api_key, dsn

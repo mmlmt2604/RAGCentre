@@ -107,6 +107,10 @@ def build_world(ctx: AppContext, client: TestClient) -> World:
     owner in B), ``admin`` (a platform administrator with no memberships) and ``nobody`` (no memberships);
     and a read and a full key for each team plus one tied to no team."""
     teams = {slug: create_team(ctx.db, slug.upper(), slug) for slug in ("a", "b")}
+    for provider in ctx.providers.list():
+        if provider.shared:
+            for team in teams.values():
+                ctx.providers.grant(provider.id, team["id"])
     users = {
         name: seed_user(ctx, name, platform_admin=name == "admin")
         for name in ("a_owner", "a_editor", "a_viewer", "b_owner", "a_and_b", "admin", "nobody")

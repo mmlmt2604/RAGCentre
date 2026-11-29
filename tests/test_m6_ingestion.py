@@ -17,8 +17,9 @@ MD = b"# Guide\n\nIntro paragraph with warranty period of 24 months.\n\n## Setup
 
 
 def _add_providers(ctx: AppContext, http_parser: bool = False) -> None:
-    ctx.providers.create("hash", "embedder", "builtin_hash", {})
-    ctx.providers.create("store", "vector_store", "sqlite_vec", {})
+    shared = not ctx.db.scalar("SELECT 1 FROM teams LIMIT 1")
+    ctx.providers.create("hash", "embedder", "builtin_hash", {}, shared=shared)
+    ctx.providers.create("store", "vector_store", "sqlite_vec", {}, shared=shared)
     if http_parser:
         ctx.providers.create("docling", "parser", "http", {"base_url": PARSER_URL})
 
