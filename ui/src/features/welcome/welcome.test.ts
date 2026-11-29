@@ -23,7 +23,7 @@ describe("welcome setup model", () => {
 
   it("reuses registered providers and creates the rest", () => {
     expect(embedderPick({ mode: "existing", name: "bge" }, new Set())).toEqual({ reuse: "bge" });
-    expect(storePick({ mode: "qdrant", url: " http://q:6333 " }, new Set())).toEqual({ create: { name: "qdrant", kind: "vector_store", type: "qdrant", config: { url: "http://q:6333" } } });
+    expect(storePick({ mode: "sqlite" }, new Set())).toEqual({ create: { name: "local-sqlite", kind: "vector_store", type: "sqlite_vec", config: {} } });
   });
 
   it("builds hybrid and dense pipelines", () => {

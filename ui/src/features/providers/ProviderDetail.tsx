@@ -20,7 +20,7 @@ import { Fingerprint } from "../../components/Fingerprint";
 import { ErrorState, Skeleton } from "../../components/States";
 import { Badge, StatusIndicator } from "../../components/Status";
 import { Time } from "../../components/Time";
-import { configFields, humanize, initialValues, SERVER_FIELDS, toConfig, type FormValues } from "../../lib/configSchema";
+import { configFields, humanize, initialValues, limitSchema, SERVER_FIELDS, toConfig, type FormValues } from "../../lib/configSchema";
 import { nextStep } from "../../lib/errors";
 import { duration, plural } from "../../lib/format";
 import { useToast } from "../../lib/toast";
@@ -76,7 +76,7 @@ function BackLink() {
 function Detail({ p, type }: { p: Provider; type: ProviderType }) {
   const test = useTestProvider(p.id);
   const capabilities = (p.config.capabilities as StoreCapabilities | undefined) ?? type.capabilities;
-  const fields = useMemo(() => configFields(type.config_schema), [type]);
+  const fields = useMemo(() => configFields(limitSchema(type.config_schema, p.team_id ? type.team_config_limits : {})), [type, p.team_id]);
   const permanentKeys = new Set(type.fingerprint_fields);
   const operational = fields.filter((f) => !permanentKeys.has(f.key));
   const locked = [

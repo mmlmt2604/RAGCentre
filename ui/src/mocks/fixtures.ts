@@ -1,5 +1,5 @@
 // Synthetic demonstration data. Names and text are invented; nothing here is a real result.
-import type { EnrichMode, MetadataSchema, PipelineConfig, Provider, ProviderType, QueryTransformConfig } from "../api/types";
+import type { EnrichMode, MetadataSchema, PipelineConfig, Provider, ProviderTransport, ProviderType, QueryTransformConfig } from "../api/types";
 import { fp, rng, uuidFrom } from "./hash";
 import { ago, type CorpusRec, type DocRec } from "./store";
 
@@ -9,7 +9,7 @@ const int = (description: string, extra: Record<string, unknown> = {}) => ({ typ
 const bool = (description: string) => ({ type: "boolean", description });
 const http = { base_url: str("Service URL", { format: "uri" }), timeout_seconds: int("Request timeout", { default: 60 }), max_concurrency: int("Parallel requests", { default: 4 }) };
 
-export const providerTypes: ProviderType[] = [
+const typeDefinitions: Omit<ProviderType, "transport" | "team_config_limits">[] = [
   {
     kind: "parser", type: "builtin_text", label: "Built-in text", description: "Plain text and Markdown, parsed in-process.",
     config_schema: obj({}), fingerprint_fields: ["impl_version"], secret_keys: [], capabilities: null,
@@ -79,11 +79,25 @@ export const providerTypes: ProviderType[] = [
     capabilities: { metrics: ["cosine", "l2", "dot"], max_batch: 1000, multi_vector: false, native_hybrid: false, max_dim: null, consistency: "immediate", filter_exact: true, max_collections: null },
   },
   {
+    kind: "vector_store", type: "http", label: "Vector-store service (HTTP)", description: "A service speaking ragcentre.vector_store/v1; eventually consistent.",
+    config_schema: obj({ url: str("Service URL", { format: "uri" }), vector_type: str("Vector type", { default: "auto" }), hnsw_m: int("HNSW m") }, ["url"]), fingerprint_fields: ["vector_type", "hnsw_m"], secret_keys: ["api_key"],
+    capabilities: { metrics: ["cosine", "l2", "dot"], max_batch: 1000, multi_vector: false, native_hybrid: false, max_dim: 20000, consistency: "eventual", filter_exact: false, max_collections: null },
+  },
+  {
     kind: "vector_store", type: "pinecone", label: "Pinecone", description: "Managed serverless index; eventually consistent.",
     config_schema: obj({ index_name: str("Index name"), prefix: str("Namespace prefix") }, ["index_name"]), fingerprint_fields: [], secret_keys: ["api_key"],
     capabilities: { metrics: ["cosine", "l2", "dot"], max_batch: 1000, multi_vector: false, native_hybrid: false, max_dim: 20000, consistency: "eventual", filter_exact: false, max_collections: null },
   },
 ];
+
+const TRANSPORT: Record<string, ProviderTransport> = {
+  "parser/builtin_text": "builtin", "embedder/builtin_hash": "builtin", "vector_store/sqlite_vec": "local_store", "vector_store/chroma": "local_store", "vector_store/http": "checked_http",
+};
+export const providerTypes: ProviderType[] = typeDefinitions.map((t) => ({
+  ...t,
+  transport: TRANSPORT[`${t.kind}/${t.type}`] ?? (t.kind === "vector_store" ? "native_remote" : "checked_http"),
+  team_config_limits: t.type === "chroma" ? { mode: ["local"] } : ({} as Record<string, string[]>),
+}));
 
 export function provider(name: string, kind: Provider["kind"], type: string, config: Record<string, unknown>, extra: Partial<Provider> = {}): Provider {
   const t = providerTypes.find((x) => x.kind === kind && x.type === type);

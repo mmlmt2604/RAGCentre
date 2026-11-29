@@ -31,7 +31,10 @@ export interface ProviderType {
   fingerprint_fields: string[];              // keys of config that are permanent once created
   secret_keys: string[];                     // e.g. ["api_key"]
   capabilities: StoreCapabilities | null;    // vector stores only; the type's best case
+  transport: ProviderTransport;              // native_remote types can only be published as shared providers
+  team_config_limits: Record<string, string[]>; // config fields a team-owned provider must keep at these values
 }
+export type ProviderTransport = "checked_http" | "local_store" | "builtin" | "native_remote";
 
 export interface Provider {
   id: UUID; name: string; kind: ProviderKind; type: string;

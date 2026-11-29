@@ -494,7 +494,7 @@ function Chain({
     { id: "parse", label: "Parse", step: 1, value: names.parser ? <>{names.text} <span className="wl-node__plus">+</span> {names.parser}</> : names.text },
     { id: "chunk", label: "Chunk", value: "recursive · 1000 chars" },
     { id: "embed", label: "Embed", step: 2, value: c.embedder.mode === "openai" && !c.embedder.model.trim() ? "model not set yet" : names.embedder },
-    { id: "vec", label: "Vector index", step: 3, value: (c.store.mode === "qdrant" && !c.store.url.trim()) || (c.store.mode === "chroma" && !c.store.host.trim()) ? "address not set yet" : names.store },
+    { id: "vec", label: "Vector index", step: 3, value: names.store },
     { id: "fts", label: "Keyword index", value: dense ? "not used" : "SQLite FTS5" },
   ];
   return (
@@ -766,7 +766,7 @@ function EmbedStep({ c, set, errors, providers }: StepProps & { providers: Provi
   );
 }
 
-function StoreStep({ c, set, errors, providers }: StepProps & { providers: Provider[] }) {
+function StoreStep({ c, set, providers }: StepProps & { providers: Provider[] }) {
   const existing = providers.filter((p) => p.kind === "vector_store");
   const s = c.store;
   return (
@@ -779,43 +779,8 @@ function StoreStep({ c, set, errors, providers }: StepProps & { providers: Provi
         <Option name="store" checked={s.mode === "sqlite"} onSelect={() => set({ store: { mode: "sqlite" } })} title="SQLite on this server" tag={<Tag>no setup</Tag>}>
           A local file with exact search. Best under about 100,000 vectors.
         </Option>
-        <Option
-          name="store"
-          checked={s.mode === "qdrant"}
-          onSelect={() => set({ store: { mode: "qdrant", url: "" } })}
-          title="Qdrant"
-          more={
-            s.mode === "qdrant" ? (
-              <Field label="Server URL" error={errors.storeUrl}>
-                {(a11y) => <TextInput {...a11y} mono value={s.url} onChange={(e) => set({ store: { mode: "qdrant", url: e.target.value } })} placeholder="http://qdrant:6333" autoFocus />}
-              </Field>
-            ) : null
-          }
-        >
-          A Qdrant server you run.
-        </Option>
-        <Option
-          name="store"
-          checked={s.mode === "chroma"}
-          onSelect={() => set({ store: { mode: "chroma", host: "", port: "8000" } })}
-          title="Chroma"
-          more={
-            s.mode === "chroma" ? (
-              <div className="wl-fields wl-fields--host">
-                <Field label="Host" error={errors.storeHost}>
-                  {(a11y) => <TextInput {...a11y} mono value={s.host} onChange={(e) => set({ store: { ...s, host: e.target.value } })} placeholder="chroma" autoFocus />}
-                </Field>
-                <Field label="Port" error={errors.storePort}>
-                  {(a11y) => <TextInput {...a11y} mono inputMode="numeric" value={s.port} onChange={(e) => set({ store: { ...s, port: e.target.value } })} />}
-                </Field>
-              </div>
-            ) : null
-          }
-        >
-          A Chroma server you run.
-        </Option>
       </div>
-      <p className="wl-note">PostgreSQL (pgvector) and Pinecone need a secret first. Add them from Providers, then clone this pipeline onto them.</p>
+      <p className="wl-note">Qdrant, PostgreSQL (pgvector) and the other database-backed stores are published by a platform administrator as shared providers. Once one is enabled for your team it appears in this list.</p>
     </>
   );
 }

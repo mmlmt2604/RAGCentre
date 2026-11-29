@@ -22,7 +22,7 @@ describe("providers (UI-1)", () => {
     expect(within(llms).getByRole("link", { name: "Add language model" })).toHaveAttribute("href", "/providers/new?kind=llm");
   });
 
-  it.each(providerTypes.map((t) => [t.kind, t.type, t.label] as const))(
+  it.each(providerTypes.filter((t) => t.transport !== "native_remote").map((t) => [t.kind, t.type, t.label] as const))(
     "creates a %s/%s provider from a form generated from its config schema",
     async (kind, type, label) => {
       const user = userEvent.setup();
@@ -43,6 +43,27 @@ describe("providers (UI-1)", () => {
       if (t.fingerprint_fields.includes("service_version")) expect(created.config.service_version).toBeTruthy();
     },
   );
+
+  it("offers a team no store type that connects through its own client, and says who can publish one", async () => {
+    renderApp("/providers/new?kind=vector_store", "ready");
+    expect(await screen.findByRole("radio", { name: typeOptionName("SQLite (sqlite-vec)") })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: typeOptionName("Chroma") })).toBeInTheDocument();
+    for (const t of providerTypes.filter((x) => x.transport === "native_remote")) {
+      expect(screen.queryByRole("radio", { name: typeOptionName(t.label) })).toBeNull();
+    }
+    expect(screen.getByText(/available only as shared providers/)).toBeInTheDocument();
+    expect(screen.getByText(/Ask a platform administrator/)).toBeInTheDocument();
+  });
+
+  it("does not open the form for a native store type named in the address", async () => {
+    renderApp("/providers/new?kind=vector_store&type=qdrant", "ready");
+    await screen.findByRole("radio", { name: typeOptionName("SQLite (sqlite-vec)") });
+    expect(screen.queryByRole("button", { name: /create provider|connect and create/i })).toBeNull();
+  });
+
+  it("classifies every mocked provider type", () => {
+    expect(providerTypes.filter((t) => t.transport === "native_remote").map((t) => t.type).sort()).toEqual(["pgvector", "pinecone", "qdrant"]);
+  });
 
   it("saves additional language model settings as a JSON object and tests the connection", async () => {
     const user = userEvent.setup();
@@ -228,7 +249,7 @@ describe("providers (UI-1)", () => {
   it("shows the selected store type's capabilities with warnings and marks set-once fields", async () => {
     const user = userEvent.setup();
     renderApp("/providers/new?kind=vector_store", "ready");
-    await user.click(await screen.findByRole("radio", { name: typeOptionName("Pinecone") }));
+    await user.click(await screen.findByRole("radio", { name: typeOptionName("Vector-store service") }));
     const caps = screen.getByLabelText("Store capabilities");
     expect(within(caps).getByText("eventual")).toBeInTheDocument();
     expect(within(caps).getByText(/Filtered search is not exact/)).toBeInTheDocument();
@@ -242,7 +263,7 @@ describe("providers (UI-1)", () => {
     expect(within(plain).queryByText(/Filtered search is not exact/)).toBeNull();
     expect(within(plain).queryByText(/Set once/)).toBeNull();
 
-    await user.click(screen.getByRole("radio", { name: typeOptionName("PostgreSQL") }));
+    await user.click(screen.getByRole("radio", { name: typeOptionName("Vector-store service") }));
     expect(within(screen.getByLabelText("Store capabilities")).getByText(/Set once: vector_type, hnsw_m/)).toBeInTheDocument();
     const once = screen.getByRole("heading", { name: /Set once, when created/ }).closest("section")!;
     expect(within(once).getByLabelText(/vector_type/)).toBeInTheDocument();

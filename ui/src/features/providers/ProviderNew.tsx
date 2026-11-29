@@ -9,7 +9,7 @@ import { Button } from "../../components/Button";
 import { ConfigFields } from "../../components/ConfigForm";
 import { Field, TextInput } from "../../components/Field";
 import { ErrorState, Skeleton } from "../../components/States";
-import { configFields, initialValues, PROVIDER_NAME_HINT, PROVIDER_NAME_RE, toConfig, type FormValues } from "../../lib/configSchema";
+import { configFields, initialValues, limitSchema, PROVIDER_NAME_HINT, PROVIDER_NAME_RE, toConfig, type FormValues } from "../../lib/configSchema";
 import { nextStep } from "../../lib/errors";
 import { useToast } from "../../lib/toast";
 import { FoundShims } from "../ocr/FoundShims";
@@ -38,7 +38,10 @@ export function ProviderNew() {
   const source = from.data && "config" in from.data ? from.data : undefined;
   const kind = (source?.kind ?? params.get("kind")) as ProviderKind | null;
   const typeName = source?.type ?? params.get("type");
-  const typesOfKind = (types.data?.items ?? []).filter((t) => t.kind === kind);
+  // A team's own providers use checked HTTP or local storage only. Other store types are published by an administrator.
+  const allOfKind = (types.data?.items ?? []).filter((t) => t.kind === kind);
+  const typesOfKind = allOfKind.filter((t) => t.transport !== "native_remote");
+  const managedByAdmin = allOfKind.length - typesOfKind.length;
   const type = typesOfKind.find((t) => t.type === typeName) ?? null;
 
   const setKind = (k: ProviderKind) => setParams(new URLSearchParams({ kind: k }), { replace: true });
@@ -98,6 +101,12 @@ export function ProviderNew() {
                   ))}
                 </div>
               )}
+              {managedByAdmin ? (
+                <p className="prov-step__desc">
+                  {managedByAdmin} more {managedByAdmin === 1 ? "type is" : "types are"} available only as shared providers. Ask a platform administrator to
+                  publish one and enable it for your team.
+                </p>
+              ) : null}
               {type?.capabilities ? <StoreCapabilitiesPanel caps={type.capabilities} immutable={type.fingerprint_fields} /> : null}
             </section>
           ) : null}
@@ -151,7 +160,7 @@ function ProviderForm({
   pending: boolean;
   onSubmit: (name: string, config: Record<string, unknown>, secrets: [string, { env: string } | { value: string }][]) => Promise<void>;
 }) {
-  const fields = useMemo(() => configFields(type.config_schema), [type]);
+  const fields = useMemo(() => configFields(limitSchema(type.config_schema, type.team_config_limits)), [type]);
   const permanent = fields.filter((f) => type.fingerprint_fields.includes(f.key));
   const operational = fields.filter((f) => !type.fingerprint_fields.includes(f.key));
   const [name, setName] = useState(() => (source ? copyName(source.name, takenNames) : ""));

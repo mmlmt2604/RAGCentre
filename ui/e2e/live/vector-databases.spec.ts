@@ -63,24 +63,39 @@ for (const profile of profiles) {
       const types = await api<{ items: ProviderType[] }>('GET', '/provider-types?limit=100');
       const type = types.items.find(item => item.kind === 'vector_store' && item.type === profile.type)!;
       expect(type).toBeDefined();
-      await page.goto('/providers/new');
-      await page.locator('label.choice').filter({ has: page.locator('input[name="kind"][value="vector_store"]') }).click();
-      await page.locator('label.choice').filter({ has: page.locator(`input[name="type"][value="${profile.type}"]`) }).click();
-      await page.getByRole('textbox', { name: 'Name *', exact: true }).fill(prefix);
-      for (const [key, value] of Object.entries(config)) await setField(page, key, value);
-      for (const key of type.secret_keys) {
-        const secret = page.locator('.secret-in').filter({ has: page.locator('.secret-in__key').filter({ hasText: new RegExp(`^${key}$`) }) });
-        if (profile.secrets?.[key]) await secret.getByRole('textbox').fill(profile.secrets[key]);
-        else await secret.locator('label').filter({ has: page.locator('input[value="skip"]') }).click();
+      let store: Provider;
+      if (type.transport === 'native_remote') {
+        // These stores connect through their own client library, so only an administrator can publish
+        // them, as shared providers that a team then uses.
+        store = await api<Provider>('POST', '/shared-providers', { name: prefix, kind: 'vector_store', type: profile.type, config });
+        for (const team of (await api<{ items: { id: string }[] }>('GET', '/teams')).items) await api('PUT', `/providers/${store.id}/teams/${team.id}`);
+        for (const key of type.secret_keys) {
+          if (profile.secrets?.[key]) await api('PUT', `/providers/${store.id}/secrets/${key}`, { env: profile.secrets[key] });
+        }
+        await page.goto(`/providers/${store.id}`);
+        await expect(page.getByRole('heading', { name: prefix, exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+        await expect(page.getByText('Connection works', { exact: true })).toBeVisible({ timeout: 30_000 });
+      } else {
+        await page.goto('/providers/new');
+        await page.locator('label.choice').filter({ has: page.locator('input[name="kind"][value="vector_store"]') }).click();
+        await page.locator('label.choice').filter({ has: page.locator(`input[name="type"][value="${profile.type}"]`) }).click();
+        await page.getByRole('textbox', { name: 'Name *', exact: true }).fill(prefix);
+        for (const [key, value] of Object.entries(config)) await setField(page, key, value);
+        for (const key of type.secret_keys) {
+          const secret = page.locator('.secret-in').filter({ has: page.locator('.secret-in__key').filter({ hasText: new RegExp(`^${key}$`) }) });
+          if (profile.secrets?.[key]) await secret.getByRole('textbox').fill(profile.secrets[key]);
+          else await secret.locator('label').filter({ has: page.locator('input[value="skip"]') }).click();
+        }
+        const created = page.waitForResponse(response => response.url().endsWith('/v1/providers') && response.request().method() === 'POST');
+        await page.getByRole('button', { name: /^(Create provider|Connect and create)$/ }).click();
+        const response = await created;
+        expect(response.status(), await response.text()).toBe(201);
+        store = await response.json() as Provider;
+        await expect(page.getByRole('heading', { name: prefix, exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+        await expect(page.getByText('Connection works', { exact: true })).toBeVisible({ timeout: 30_000 });
       }
-      const created = page.waitForResponse(response => response.url().endsWith('/v1/providers') && response.request().method() === 'POST');
-      await page.getByRole('button', { name: /^(Create provider|Connect and create)$/ }).click();
-      const response = await created;
-      expect(response.status(), await response.text()).toBe(201);
-      const store = await response.json() as Provider;
-      await expect(page.getByRole('heading', { name: prefix, exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Test connection', exact: true }).click();
-      await expect(page.getByText('Connection works', { exact: true })).toBeVisible({ timeout: 30_000 });
 
       const embedder = await api<Provider>('POST', '/providers', { name: `${prefix}-hash`, kind: 'embedder', type: 'builtin_hash', config: {} });
       const corpus = await api<Corpus>('POST', '/corpora', { name: prefix });

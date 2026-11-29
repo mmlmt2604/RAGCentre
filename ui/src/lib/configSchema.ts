@@ -37,6 +37,15 @@ function num(v: unknown): number | null {
   return typeof v === "number" ? v : null;
 }
 
+/** A copy of `schema` with each limited field's choices cut down to the allowed values. */
+export function limitSchema(schema: Record<string, unknown>, limits: Record<string, string[]>): Record<string, unknown> {
+  const props = (schema.properties ?? {}) as Record<string, Json>;
+  const limited = Object.fromEntries(
+    Object.entries(props).map(([key, raw]) => [key, limits[key] ? { ...raw, enum: limits[key], default: limits[key]![0] } : raw]),
+  );
+  return { ...schema, properties: limited };
+}
+
 export function configFields(schema: Record<string, unknown> | undefined): ConfigField[] {
   const props = (schema?.properties ?? {}) as Record<string, Json>;
   const required = new Set((schema?.required as string[] | undefined) ?? []);
