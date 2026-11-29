@@ -1162,6 +1162,12 @@ export interface components {
         ApiKey: {
             /** Created At */
             created_at: string;
+            /** Created By User Id */
+            created_by_user_id: string;
+            /** Creator Username */
+            creator_username: string;
+            /** Expires At */
+            expires_at: string;
             /** Id */
             id: string;
             /** Last Used At */
@@ -1173,9 +1179,17 @@ export interface components {
              * @enum {string}
              */
             scope: "read" | "full";
+            /** Team Id */
+            team_id: string;
+            /** Team Name */
+            team_name: string;
+            /** Team Slug */
+            team_slug: string;
         };
         /** ApiKeyCreate */
         ApiKeyCreate: {
+            /** Expires At */
+            expires_at?: string | null;
             /** Name */
             name: string;
             /**
@@ -1188,10 +1202,18 @@ export interface components {
         ApiKeyCreated: {
             /** Created At */
             created_at: string;
+            /** Created By User Id */
+            created_by_user_id: string;
+            /** Creator Username */
+            creator_username: string;
+            /** Expires At */
+            expires_at: string;
             /** Id */
             id: string;
             /** Key */
             key: string;
+            /** Last Used At */
+            last_used_at: string | null;
             /** Name */
             name: string;
             /**
@@ -1199,6 +1221,12 @@ export interface components {
              * @enum {string}
              */
             scope: "read" | "full";
+            /** Team Id */
+            team_id: string;
+            /** Team Name */
+            team_name: string;
+            /** Team Slug */
+            team_slug: string;
         };
         /** AuditEvent */
         AuditEvent: {
@@ -1215,6 +1243,10 @@ export interface components {
             at: string;
             /** Id */
             id: number;
+            /** Key Creator User Id */
+            key_creator_user_id: string | null;
+            /** Key Scope */
+            key_scope: ("read" | "full") | null;
             /** Outcome */
             outcome: string;
             /** Target Id */
@@ -2974,11 +3006,21 @@ export interface components {
         };
         /** WhoAmI */
         WhoAmI: {
+            /** Effective Scope */
+            effective_scope: ("read" | "full") | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Key Id */
+            key_id: string | null;
+            /** Key Name */
+            key_name: string | null;
             /**
              * Kind
              * @enum {string}
              */
             kind: "key" | "session" | "none";
+            /** Role Cap */
+            role_cap: ("viewer" | "editor" | "owner" | "platform_admin") | null;
             /**
              * Scope
              * @enum {string}
@@ -2988,6 +3030,9 @@ export interface components {
             team_id: string | null;
             /** Team Name */
             team_name: string | null;
+            /** Team Slug */
+            team_slug: string | null;
+            user: components["schemas"]["Me"] | null;
         };
         /** WindowDocument */
         WindowDocument: {
