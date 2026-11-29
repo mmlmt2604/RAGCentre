@@ -218,7 +218,10 @@ def serve(
         ctx.start_workers(settings.workers)
         api = create_app(ctx)
         log.info("serving", extra={"host": settings.host, "port": settings.port, "workers": settings.workers})
-        config = uvicorn.Config(api, host=settings.host, port=settings.port, log_level=settings.log_level.lower())
+        # uvicorn's own proxy handling is off: RAGCENTRE_TRUSTED_PROXIES is the one list of proxies believed.
+        config = uvicorn.Config(
+            api, host=settings.host, port=settings.port, log_level=settings.log_level.lower(), proxy_headers=False
+        )
         uvicorn.Server(config).run()
     finally:
         ctx.close()

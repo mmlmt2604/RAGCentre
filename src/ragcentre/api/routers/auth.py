@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ipaddress
 import threading
-import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -16,40 +15,13 @@ from ragcentre.api.deps import get_ctx, get_principal, require_session
 from ragcentre.api.principal import Principal
 from ragcentre.audit import Action, Actor, Outcome, Target, TargetType
 from ragcentre.context import AppContext
-from ragcentre.errors import InvalidCredentials, RateLimited, SetupUnavailable
+from ragcentre.errors import InvalidCredentials, SetupUnavailable
 from ragcentre.models import api
 from ragcentre.teams import memberships_of
 
 router = APIRouter(tags=["auth"])
 
 
-class _Limiter:
-    """A small process-local fixed-window limiter for login attempts."""
-
-    def __init__(self, max_attempts: int = 5, window_seconds: float = 60.0) -> None:
-        self.max = max_attempts
-        self.window = window_seconds
-        self._lock = threading.Lock()
-        self._buckets: dict[str, tuple[float, int]] = {}
-
-    def allowed(self, key: str) -> bool:
-        now = time.monotonic()
-        with self._lock:
-            start, count = self._buckets.get(key, (0.0, 0))
-            return now - start > self.window or count < self.max
-
-    def record(self, key: str) -> None:
-        now = time.monotonic()
-        with self._lock:
-            start, count = self._buckets.get(key, (now, 0))
-            self._buckets[key] = (now, 1) if now - start > self.window else (start, count + 1)
-
-    def reset(self, key: str) -> None:
-        with self._lock:
-            self._buckets.pop(key, None)
-
-
-_limiter = _Limiter()
 _verify_sem = threading.BoundedSemaphore(4)
 
 
@@ -92,7 +64,7 @@ def _set_session_cookie(ctx: AppContext, response: Response, request: Request, t
         httponly=True,
         samesite="lax",
         path="/",
-        secure=request.url.scheme == "https",
+        secure=request.url.scheme == "https" or ctx.settings.cookie_secure,
         max_age=ctx.settings.session_absolute_seconds,
     )
 
@@ -137,28 +109,23 @@ def setup(
 def login(
     body: api.LoginRequest, request: Request, response: Response, ctx: AppContext = Depends(get_ctx)
 ) -> api.AuthSession:
-    username = normalize_username(body.username)
-    addr = request.client.host if request.client else "local"
-    keys = [f"u:{username}", f"a:{addr}"]
-    for key in keys:
-        if not _limiter.allowed(key):
-            raise RateLimited("Too many login attempts; try again shortly.")
+    username = normalize_username(body.username)[:64]
+    address = request.client.host if request.client else "local"
+    throttle = ctx.login_throttle
+    throttle.wait(username, address)  # a client that keeps failing waits; no one is ever locked out
     with _verify_sem:
         user = ctx.accounts.verify_login(body.username, body.password)
     if user is None:
-        for key in keys:
-            _limiter.record(key)
+        throttle.failed(username, address)
         _login_failed(ctx, body.username)
         raise InvalidCredentials("Wrong username or password.")
     try:
         token, csrf = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
     except InvalidCredentials:
-        for key in keys:
-            _limiter.record(key)
+        throttle.failed(username, address)
         _login_failed(ctx, body.username)
         raise
-    for key in keys:
-        _limiter.reset(key)
+    throttle.succeeded(username, address)
     audit.record(ctx, Actor.session(user["id"]), Action.AUTH_LOGIN)
     _set_session_cookie(ctx, response, request, token)
     return api.AuthSession(csrf=csrf, user=_me(ctx, user))
@@ -173,7 +140,7 @@ def logout(
         ctx.accounts.revoke_session(token)
     audit.record(ctx, Actor.of(principal), Action.AUTH_LOGOUT)
     response = Response(status_code=204)
-    response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(SESSION_COOKIE, path="/", secure=request.url.scheme == "https" or ctx.settings.cookie_secure)
     return response
 
 

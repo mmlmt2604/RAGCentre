@@ -10,7 +10,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ragcentre.api.app import create_app
-from ragcentre.api.routers import auth as auth_router
 from ragcentre.context import open_context
 from ragcentre.settings import Settings
 from ragcentre.testing.fakes import FakeServices
@@ -48,7 +47,7 @@ def audit_world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
 def fresh_audit_limits(audit_world: World) -> None:
     audit_world.ctx.audit.denied._events.clear()
     audit_world.ctx.audit.denied.dropped = 0
-    auth_router._limiter._buckets.clear()
+    audit_world.ctx.login_throttle.reset()
 
 
 NEW = object()  # a target the call created, so its id is known only from the response

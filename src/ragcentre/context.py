@@ -24,12 +24,14 @@ from ragcentre.settings import Settings
 
 if TYPE_CHECKING:
     from ragcentre.accounts.service import Accounts
+    from ragcentre.accounts.throttle import LoginThrottle
     from ragcentre.audit import AuditLog
     from ragcentre.blobs import BlobStore
     from ragcentre.embedding_service import EmbeddingService
     from ragcentre.llm_service import LlmService
     from ragcentre.ocr.monitor import OcrMonitor
     from ragcentre.providers.manager import ProviderManager
+    from ragcentre.ratelimit import RateWindow
     from ragcentre.secrets import SecretBox
 
 log = logging.getLogger("ragcentre")
@@ -169,6 +171,21 @@ class AppContext:
         from ragcentre.audit import AuditLog
 
         result: AuditLog = self._service("audit", AuditLog)
+        return result
+
+    @property
+    def login_throttle(self) -> LoginThrottle:
+        from ragcentre.accounts.throttle import LoginThrottle
+
+        result: LoginThrottle = self._service("login_throttle", LoginThrottle)
+        return result
+
+    @property
+    def rate_window(self) -> RateWindow:
+        """Per-key request limits for the public and directory routes (keyed by route and caller)."""
+        from ragcentre.ratelimit import RateWindow
+
+        result: RateWindow = self._service("rate_window", RateWindow)
         return result
 
     def pipeline_status(self, pipeline_id: str) -> Any:

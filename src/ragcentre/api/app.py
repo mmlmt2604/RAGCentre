@@ -21,6 +21,7 @@ from ragcentre.api import authz
 from ragcentre.api.capabilities import PLATFORM_ONLY
 from ragcentre.api.policy import POLICY, WEBSOCKET, Policy, PolicyTable, RoutePolicy
 from ragcentre.api.principal import NONE, READ, Principal, csrf_valid, resolve_principal
+from ragcentre.api.proxy import TrustedProxies
 from ragcentre.api.routers import ROUTERS
 from ragcentre.api.ui import UiApp, is_api_path
 from ragcentre.context import AppContext
@@ -301,6 +302,8 @@ def create_app(ctx: AppContext | None, ui_dir: Path | None = None) -> FastAPI:
     app.state.ctx = ctx
     if ctx is not None:
         app.add_middleware(RequestGuard, ctx=ctx)
+        if ctx.settings.trusted_proxies:  # added last, so it runs first and the guard sees the real client
+            app.add_middleware(TrustedProxies, entries=ctx.settings.trusted_proxies)
     app.add_exception_handler(RagError, _rag_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)

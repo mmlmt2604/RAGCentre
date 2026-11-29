@@ -12,15 +12,6 @@ from ragcentre.settings import Settings
 PASSWORD = "correct-horse-battery-staple"
 
 
-@pytest.fixture(autouse=True)
-def _clear_login_limiter() -> None:
-    from ragcentre.api.routers.auth import _limiter
-
-    _limiter._buckets.clear()
-    yield
-    _limiter._buckets.clear()
-
-
 def _setup(client: TestClient, username: str = "alice", password: str = PASSWORD) -> dict:
     resp = client.post(
         "/v1/auth/setup",
@@ -157,16 +148,6 @@ def test_password_change_revokes_sessions(client: TestClient) -> None:
         client.post("/v1/auth/login", json={"username": "alice", "password": "a-brand-new-password-42"}).status_code
         == 200
     )
-
-
-def test_login_rate_limited(client: TestClient) -> None:
-    _setup(client)
-    for _ in range(5):
-        resp = client.post("/v1/auth/login", json={"username": "alice", "password": "wrong-password-here"})
-        assert resp.status_code == 401
-    resp = client.post("/v1/auth/login", json={"username": "alice", "password": "wrong-password-here"})
-    assert resp.status_code == 429
-    assert resp.json()["error"]["code"] == "too_many_requests"
 
 
 def test_whoami_anonymous(client: TestClient) -> None:

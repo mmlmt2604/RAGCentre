@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-
 import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
@@ -17,15 +15,6 @@ from ragcentre.errors import ValidationFailed
 
 PASSWORD = "release-test-original-password"
 NEW_PASSWORD = "release-test-replacement-password"
-
-
-@pytest.fixture(autouse=True)
-def clear_limiter() -> Iterator[None]:
-    from ragcentre.api.routers.auth import _limiter
-
-    _limiter._buckets.clear()
-    yield
-    _limiter._buckets.clear()
 
 
 def setup(client: TestClient) -> str:

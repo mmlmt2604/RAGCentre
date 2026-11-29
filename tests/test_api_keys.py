@@ -1,18 +1,8 @@
 from __future__ import annotations
 
-import pytest
 from fastapi.testclient import TestClient
 
 PASSWORD = "correct-horse-battery-staple"
-
-
-@pytest.fixture(autouse=True)
-def _clear_login_limiter() -> None:
-    from ragcentre.api.routers.auth import _limiter
-
-    _limiter._buckets.clear()
-    yield
-    _limiter._buckets.clear()
 
 
 def _setup(client: TestClient) -> dict:
