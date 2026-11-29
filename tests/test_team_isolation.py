@@ -825,3 +825,39 @@ def test_every_authenticated_answer_is_uncacheable_and_varies_by_team(world: Wor
     for r in answers:
         assert "no-store" in r.headers["cache-control"], r.url
         assert "x-ragcentre-team-id" in r.headers["vary"].lower(), r.url
+
+
+# ---- cost ---------------------------------------------------------------------------------------------
+
+
+def test_a_request_reads_memberships_once(
+    world: World, scenes: dict[str, Scene], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The guard reads the caller's memberships while resolving the principal; the handler reuses them."""
+    import ragcentre.api.authz as authz_module
+    import ragcentre.api.principal as principal_module
+
+    calls: list[str] = []
+    real = principal_module.memberships_of
+
+    def counting(db: Any, user_id: str) -> Any:
+        calls.append(user_id)
+        return real(db, user_id)
+
+    monkeypatch.setattr(principal_module, "memberships_of", counting)
+    monkeypatch.setattr(authz_module, "memberships_of", counting)
+    ids = scenes["a"].ids
+    for method, path, kwargs in (
+        ("GET", f"/v1/corpora/{ids['corpus_id']}", {}),
+        ("GET", f"/v1/documents/{ids['document_id']}/content", {}),
+        (
+            "POST",
+            f"/v1/corpora/{ids['corpus_id']}/query",
+            {"json": {"query": "warranty", "pipeline_id": ids["pipeline_id"]}},
+        ),
+        ("GET", "/v1/node-runs", {}),
+        ("GET", "/v1/corpora", {"team": "a"}),
+    ):
+        calls.clear()
+        assert world.call("a_and_b", method, path, **kwargs).status_code == 200, path
+        assert len(calls) == 1, (path, calls)
