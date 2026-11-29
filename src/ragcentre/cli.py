@@ -3,7 +3,8 @@
 ``serve`` and ``worker`` run in-process. Every other command is a thin client over the HTTP API
 (``ragcentre.client``): it reads ``RAGCENTRE_URL`` (default ``http://127.0.0.1:8700``) and
 ``RAGCENTRE_API_KEY``. Corpora, providers, pipelines and datasets can be named by name or id.
-``--json`` (before the command) prints the API's JSON instead of tables.
+``--json`` (before the command) prints the API's JSON instead of tables. ``--team`` (or ``RAGCENTRE_TEAM``)
+names the team, by slug or id, that corpus and other collection commands act for; there is no remembered default.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ parser_app = typer.Typer(help="Check parser and OCR services.", no_args_is_help=
 store_app = typer.Typer(help="Check vector stores against live data.", no_args_is_help=True)
 cache_app = typer.Typer(help="Caches kept next to the database.", no_args_is_help=True)
 account_app = typer.Typer(help="The local account and its credentials.", no_args_is_help=True)
+team_app = typer.Typer(help="Teams: the owners of corpora.", no_args_is_help=True)
 app.add_typer(provider_app, name="provider")
 app.add_typer(corpus_app, name="corpus")
 app.add_typer(docs_app, name="docs")
@@ -55,6 +57,7 @@ app.add_typer(parser_app, name="parser")
 app.add_typer(store_app, name="store")
 app.add_typer(cache_app, name="cache")
 app.add_typer(account_app, name="account")
+app.add_typer(team_app, name="team")
 
 log = logging.getLogger("ragcentre")
 
@@ -62,6 +65,7 @@ log = logging.getLogger("ragcentre")
 class _State:
     json: bool = False
     url: str | None = None
+    team: str | None = None
     # Tests inject a client factory; normally a fresh ``Client`` per command.
     client_factory: Callable[[], Client] | None = None
 
@@ -75,9 +79,14 @@ def _main(
     url: Annotated[
         str | None, typer.Option("--url", help="API base URL (default RAGCENTRE_URL or http://127.0.0.1:8700).")
     ] = None,
+    team: Annotated[
+        str | None,
+        typer.Option("--team", envvar="RAGCENTRE_TEAM", help="Team slug or id for corpus commands."),
+    ] = None,
 ) -> None:
     state.json = json_output
     state.url = url
+    state.team = team or None
 
 
 # ---- helpers -----------------------------------------------------------------------------------
@@ -90,13 +99,15 @@ def _fail(message: str, code: int = 1) -> NoReturn:
 
 @contextmanager
 def _api() -> Iterator[Client]:
-    client = state.client_factory() if state.client_factory else Client(state.url)
+    client = state.client_factory() if state.client_factory else Client(state.url, team=state.team)
     try:
         yield client
     except Unreachable as exc:
         _fail(str(exc))
     except ApiError as exc:
         typer.echo(f"error: {exc.code}: {exc.message}", err=True)
+        for team in exc.details.get("teams", []) or []:
+            typer.echo(f"  - {team.get('slug')} ({team.get('name')})", err=True)
         for problem in exc.details.get("problems", []) or []:
             where = problem.get("node_id") or problem.get("path") or ""
             typer.echo(f"  - {where + ': ' if where else ''}{problem.get('message', problem)}", err=True)
@@ -1060,25 +1071,60 @@ def eval_show(run_id: Annotated[str, typer.Argument(help="Evaluation run id.")])
     _emit(run, lambda: _print_run(run))
 
 
+# ---- teams -------------------------------------------------------------------------------------
+
+
+@team_app.command("list")
+def team_list() -> None:
+    """List teams."""
+    with _api() as api:
+        items = api.teams()
+
+    def human() -> None:
+        _table(["SLUG", "NAME", "STATUS", "ID"], [[t["slug"], t["name"], t["status"], t["id"]] for t in items])
+
+    _emit(items, human)
+
+
+@team_app.command("create")
+def team_create(
+    name: Annotated[str, typer.Argument(help="Team name.")],
+    slug: Annotated[str | None, typer.Option("--slug", help="URL-safe name; derived from the name by default.")] = None,
+) -> None:
+    """Create a team (platform administrators)."""
+    body: dict[str, Any] = {"name": name}
+    if slug is not None:
+        body["slug"] = slug
+    with _api() as api:
+        team = api.post("/teams", json=body)
+    _emit(team, lambda: typer.echo(f"Created team {team['slug']} ({team['id']})."))
+
+
 # ---- account (local, direct database access) ----------------------------------------------------
 
 
 @account_app.command("init")
-def account_init() -> None:
+def account_init(
+    team_name: Annotated[
+        str | None, typer.Option("--team-name", help="Name of the first team (asked for when left out).")
+    ] = None,
+) -> None:
     """Create the single account directly in the data directory.
 
     This is the headless/Docker path and the operator recovery path. First-run browser setup is
     preferred on loopback; this command works without a running server."""
     from ragcentre.context import open_context
-    from ragcentre.errors import Conflict
+    from ragcentre.errors import Conflict, ValidationFailed
 
     username = typer.prompt("Username")
     display_name = typer.prompt("Display name (optional)", default="", show_default=False)
     password = typer.prompt("Password", hide_input=True, confirmation_prompt=True)
+    if team_name is None:
+        team_name = typer.prompt("Team name")
     ctx = open_context(_settings())
     try:
-        user = ctx.accounts.create_account(username, display_name, password)
-    except Conflict as exc:
+        user = ctx.accounts.create_account(username, display_name, password, team_name=team_name)
+    except (Conflict, ValidationFailed) as exc:
         _fail(str(exc))
     finally:
         ctx.close()

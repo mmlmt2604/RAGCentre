@@ -1,18 +1,21 @@
 """A small synchronous client for the RAGCentre HTTP API, used by the CLI (section 17).
 
 It speaks only to the API: it never touches the data directory. ``RAGCENTRE_URL`` (default
-``http://127.0.0.1:8700``) and ``RAGCENTRE_API_KEY`` configure it.
+``http://127.0.0.1:8700``) and ``RAGCENTRE_API_KEY`` configure it. A team (id or slug) is sent in the
+``X-RAGCentre-Team-ID`` header; collection routes such as the corpus list act for that team.
 """
 
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Iterator, Mapping
 from typing import Any
 
 import httpx
 
 DEFAULT_URL = "http://127.0.0.1:8700"
+TEAM_HEADER = "X-RAGCentre-Team-ID"
 
 
 class ApiError(Exception):
@@ -38,12 +41,16 @@ class Client:
         *,
         timeout: float = 120.0,
         http: httpx.Client | None = None,
+        team: str | None = None,
     ) -> None:
         self.url = (url or os.environ.get("RAGCENTRE_URL") or DEFAULT_URL).rstrip("/")
         token = token if token is not None else os.environ.get("RAGCENTRE_API_KEY")
         headers = {"User-Agent": "ragcentre-cli"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        if team:
+            headers[TEAM_HEADER] = team
+        self.team = team or None
         self._http = http or httpx.Client(timeout=timeout)
         self._headers = headers
 
@@ -113,7 +120,18 @@ class Client:
         return _pick("provider", ref, list(self.paginate("/providers")))
 
     def corpus(self, ref: str) -> dict[str, Any]:
+        """A corpus by id (any team), or by name within the effective team."""
+        if _is_uuid(ref):
+            try:
+                found: dict[str, Any] = self.get(f"/corpora/{ref}")
+                return found
+            except ApiError as exc:
+                if exc.status != 404:
+                    raise
         return _pick("corpus", ref, list(self.paginate("/corpora")))
+
+    def teams(self) -> list[dict[str, Any]]:
+        return list(self.paginate("/teams"))
 
     def pipeline(self, ref: str, corpus_id: str | None = None) -> dict[str, Any]:
         """A pipeline by id, or by name (within ``corpus_id`` when given, else across corpora)."""
@@ -142,6 +160,14 @@ class Client:
         for c in self.paginate("/corpora"):
             candidates += self.paginate(f"/corpora/{c['id']}/eval/datasets")
         return _pick("dataset", ref, candidates)
+
+
+def _is_uuid(ref: str) -> bool:
+    try:
+        uuid.UUID(ref)
+    except ValueError:
+        return False
+    return True
 
 
 def _pick(kind: str, ref: str, items: list[dict[str, Any]]) -> dict[str, Any]:
