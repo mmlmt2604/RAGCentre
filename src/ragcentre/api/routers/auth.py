@@ -15,7 +15,7 @@ from ragcentre.api.deps import get_ctx, get_principal, require_session
 from ragcentre.api.principal import Principal
 from ragcentre.audit import Action, Actor, Outcome, Target, TargetType
 from ragcentre.context import AppContext
-from ragcentre.errors import InvalidCredentials, SetupUnavailable
+from ragcentre.errors import InvalidCredentials, NotFound, RateLimited, SetupLinkExpired, SetupUnavailable
 from ragcentre.models import api
 from ragcentre.teams import memberships_of
 
@@ -128,6 +128,61 @@ def login(
     throttle.succeeded(username, address)
     audit.record(ctx, Actor.session(user["id"]), Action.AUTH_LOGIN)
     _set_session_cookie(ctx, response, request, token)
+    return api.AuthSession(csrf=csrf, user=_me(ctx, user))
+
+
+SETUP_LINK_REQUESTS_PER_MINUTE = 20
+
+
+def _setup_link_guard(ctx: AppContext, request: Request) -> None:
+    """Rate-limit the public setup link routes per client address."""
+    address = request.client.host if request.client else "local"
+    if not ctx.rate_window.allow(("setup-link", address), SETUP_LINK_REQUESTS_PER_MINUTE):
+        raise RateLimited("Too many attempts; try again in a minute.")
+
+
+def _setup_link_failed(ctx: AppContext, token: str) -> None:
+    """Record a failed use of a link, against the user it was issued for when the token matches one."""
+    user_id = ctx.accounts.setup_link_user(token)
+    target = Target(TargetType.USER, user_id) if user_id is not None else None
+    audit.record(ctx, Actor.anonymous(), Action.SETUP_LINK_FAILED, target=target)
+
+
+@router.get("/auth/setup-link/{token}", response_model=api.SetupLinkInfo)
+def get_setup_link(token: str, request: Request, ctx: AppContext = Depends(get_ctx)) -> api.SetupLinkInfo:
+    """What the setup page shows for a link: the username, and the team and role it grants. Anything else that is
+    wrong with a link (unknown, used, replaced, disabled user) is the same 404."""
+    _setup_link_guard(ctx, request)
+    try:
+        return api.SetupLinkInfo(**ctx.accounts.setup_link_info(token))
+    except (NotFound, SetupLinkExpired):
+        _setup_link_failed(ctx, token)
+        raise
+
+
+@router.post("/auth/setup-link/{token}", response_model=api.AuthSession)
+def redeem_setup_link(
+    token: str,
+    body: api.SetupLinkRedeem,
+    request: Request,
+    response: Response,
+    ctx: AppContext = Depends(get_ctx),
+) -> api.AuthSession:
+    """Choose a password with a setup link: the link is used up, the team and role it carries are granted, and the
+    user is signed in with a new session. Of two concurrent uses exactly one succeeds."""
+    _setup_link_guard(ctx, request)
+    try:
+        with _verify_sem:
+            user, session_token, csrf, grant = ctx.accounts.redeem_setup_link(token, body.password)
+    except (NotFound, SetupLinkExpired):
+        _setup_link_failed(ctx, token)
+        raise
+    actor, target = Actor.session(user["id"]), Target(TargetType.USER, user["id"])
+    team_id = grant["team_id"] if grant else None
+    audit.record(ctx, actor, Action.SETUP_LINK_REDEEM, team_id=team_id, target=target)
+    if grant:
+        audit.record(ctx, actor, Action.MEMBERSHIP_SET, team_id=team_id, target=target)
+    _set_session_cookie(ctx, response, request, session_token)
     return api.AuthSession(csrf=csrf, user=_me(ctx, user))
 
 

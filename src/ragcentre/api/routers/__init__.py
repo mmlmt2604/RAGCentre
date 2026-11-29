@@ -16,6 +16,7 @@ from ragcentre.api.routers import (
     query,
     runs,
     teams,
+    users,
 )
 
 ROUTERS: list[APIRouter] = [
@@ -25,6 +26,7 @@ ROUTERS: list[APIRouter] = [
     keys.router,
     providers.router,
     teams.router,
+    users.router,
     ocr.router,
     corpora.router,
     pipelines.router,

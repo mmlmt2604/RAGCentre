@@ -26,7 +26,7 @@ from ragcentre.settings import Settings
 from teams_support import first_team
 
 # Path parameters that are names, not stored resources, so a route needs no id entry for them.
-NON_ID_PATH_PARAMS = {"key", "path"}
+NON_ID_PATH_PARAMS = {"key", "path", "token"}
 
 
 @dataclass

@@ -157,6 +157,9 @@ def make_scene(w: World, slug: str, *, run: bool = True) -> Scene:
             "key_id": key["id"],
             "provider_id": provider,
             "team_id": w.teams[slug]["id"],
+            # The team's owner: who the members routes and the user routes name.
+            "username": f"{slug}_owner",
+            "user_id": w.users[f"{slug}_owner"],
         },
     )
 
@@ -255,6 +258,12 @@ CASES: tuple[Case, ...] = (
     # the team's own audit log: owner
     Case("GET", "/v1/teams/{team_id}/audit", OWNER, _none),
     Case("GET", "/v1/teams/{team_id}/query-counts", OWNER, _none),
+    # the team's members: owner. The one name used is the team's sole owner, so a role that leaves them an
+    # owner changes nothing and removing them is refused as the last owner.
+    Case("GET", "/v1/teams/{team_id}/members", OWNER, _none),
+    Case("GET", "/v1/teams/{team_id}/member-candidates", OWNER, lambda s: {"params": {"q": "viewer"}}),
+    Case("PUT", "/v1/teams/{team_id}/members/{username}", OWNER, lambda s: {"json": {"role": "owner"}}),
+    Case("DELETE", "/v1/teams/{team_id}/members/{username}", OWNER, _none, ok=(409,)),
     # writing: editor
     Case("PATCH", "/v1/corpora/{corpus_id}", EDITOR, lambda s: {"json": {"name": uniq("renamed")}}),
     Case("PATCH", "/v1/corpora/{corpus_id}/metadata-schema", EDITOR, lambda s: {"json": {"fields": {}}}),
@@ -319,6 +328,11 @@ CASES: tuple[Case, ...] = (
     Case("GET", "/v1/teams/{team_id}", ADMIN, _none, kind="platform"),
     Case("PATCH", "/v1/teams/{team_id}", ADMIN, lambda s: {"json": {"name": uniq("Renamed")}}, kind="platform"),
     Case("GET", "/v1/audit", ADMIN, _none, kind="platform"),
+    Case("GET", "/v1/users", ADMIN, _none, kind="platform"),
+    Case("POST", "/v1/users", ADMIN, lambda s: {"json": {"username": uniq("newbie")}}, kind="platform"),
+    Case("GET", "/v1/users/{user_id}", ADMIN, _none, kind="platform"),
+    Case("PATCH", "/v1/users/{user_id}", ADMIN, lambda s: {"json": {"display_name": "Renamed"}}, kind="platform"),
+    Case("POST", "/v1/users/{user_id}/setup-link", ADMIN, _none, kind="platform"),
     Case("GET", "/v1/ocr-services", ADMIN, _none, kind="platform"),
     Case("POST", "/v1/ocr-services/scan", ADMIN, _none, kind="platform"),
 )
@@ -400,7 +414,7 @@ def request_for(w: World, who: str, case: Case, scene: Scene) -> Any:
     path = scene.fill(case.template)
     team = scene.team if case.kind in {"collection", "provider"} else None
     if case.template.startswith("/v1/teams/"):
-        path = case.template.format(team_id=scene.ids["team_id"])
+        path = case.template.format(team_id=scene.ids["team_id"], username=scene.ids["username"])
     return w.call(who, case.method, path, team=team, **case.build(scene))
 
 

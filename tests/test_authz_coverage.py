@@ -38,7 +38,7 @@ SCOPED = {
 # Names that mean something only inside an already authorized resource: covered once that resource is.
 LOCAL_TO = {"node_id": "pipeline_id"}
 # Ids of resources that are not corpus-scoped. Teams are selected by header; keys and providers have their own PRs.
-OTHER = {"team_id", "provider_id", "key_id", "nodes[].provider"}
+OTHER = {"team_id", "provider_id", "key_id", "user_id", "username", "nodes[].provider"}
 
 
 def dotted(node: ast.AST) -> str | None:

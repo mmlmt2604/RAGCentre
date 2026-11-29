@@ -126,7 +126,7 @@ class Env:
         """Create a user, redeem their setup link and return them signed in."""
         created = self.create_user(username, team, role, **extra)
         caller = self.browser()
-        response = caller.post(f"/auth/setup-link/{created['setup_token']}", json={"password": password})
+        response = caller.post(f"/auth/setup-link/{created['setup_link']['token']}", json={"password": password})
         assert response.status_code == 200, response.text
         caller.csrf = response.json()["csrf"]
         return caller
@@ -158,3 +158,24 @@ def open_env(tmp_path: Path, *, clock: Clock | None = None, **settings: Any) -> 
         yield env
     finally:
         env.close()
+
+
+def database_bytes(env: Env) -> bytes:
+    """The database file and its write-ahead log, for a search for what must never be stored."""
+    env.ctx.db.execute("PRAGMA wal_checkpoint(PASSIVE)")
+    data = b""
+    for suffix in ("", "-wal"):
+        path = env.ctx.settings.db_path.with_name(env.ctx.settings.db_path.name + suffix)
+        if path.exists():
+            data += path.read_bytes()
+    return data
+
+
+def audit_actions(env: Env, after: int = 0) -> list[tuple[str, str | None, str | None]]:
+    """(action, team_id, outcome) of the audit rows written after row ``after``, oldest first."""
+    rows = env.ctx.db.all("SELECT action, team_id, outcome FROM audit_events WHERE id > ? ORDER BY id", (after,))
+    return [(r["action"], r["team_id"], r["outcome"]) for r in rows]
+
+
+def last_audit(env: Env) -> int:
+    return int(env.ctx.db.scalar("SELECT coalesce(MAX(id), 0) FROM audit_events"))

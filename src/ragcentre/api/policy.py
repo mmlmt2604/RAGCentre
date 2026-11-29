@@ -85,6 +85,7 @@ _TEAM = _header("X-RAGCentre-Team-ID")
 _READ_CORPUS, _WRITE_CORPUS, _QUERY = Capability.CORPUS_READ, Capability.CORPUS_WRITE, Capability.QUERY
 _PROVIDERS, _KEYS = Capability.PROVIDERS_MANAGE, Capability.KEYS_MANAGE
 _TEAMS, _SYSTEM, _AUDIT = Capability.TEAMS_MANAGE, Capability.SYSTEM_ADMIN, Capability.AUDIT_READ
+_USERS, _MEMBERS = Capability.USERS_MANAGE, Capability.MEMBERS_MANAGE
 
 # Routes any authenticated caller may use, so they need no capability: the account's own session routes,
 # the provider type catalog, and the API documents.
@@ -112,6 +113,8 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("GET", "/v1/auth/whoami", _PUBLIC, None),
     _r("POST", "/v1/auth/setup", _PUBLIC, None),
     _r("POST", "/v1/auth/login", _PUBLIC, None),
+    _r("GET", "/v1/auth/setup-link/{token}", _PUBLIC, None),
+    _r("POST", "/v1/auth/setup-link/{token}", _PUBLIC, None),
     # OpenAPI documents need a credential but never a read-scoped one.
     *(
         _r(method, path, _FULL, None)
@@ -156,6 +159,15 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("PATCH", "/v1/teams/{team_id}", _ADMIN, _TEAMS, _path("team_id")),
     _r("GET", "/v1/teams/{team_id}/audit", _FULL, _AUDIT, _path("team_id")),
     _r("GET", "/v1/teams/{team_id}/query-counts", _FULL, _AUDIT, _path("team_id")),
+    _r("GET", "/v1/teams/{team_id}/members", _FULL, _MEMBERS, _path("team_id")),
+    _r("GET", "/v1/teams/{team_id}/member-candidates", _FULL, _MEMBERS, _path("team_id")),
+    _r("PUT", "/v1/teams/{team_id}/members/{username}", _FULL, _MEMBERS, _path("team_id"), _path("username")),
+    _r("DELETE", "/v1/teams/{team_id}/members/{username}", _FULL, _MEMBERS, _path("team_id"), _path("username")),
+    _r("GET", "/v1/users", _ADMIN, _USERS),
+    _r("POST", "/v1/users", _ADMIN, _USERS, _body("team_id")),
+    _r("GET", "/v1/users/{user_id}", _ADMIN, _USERS, _path("user_id")),
+    _r("PATCH", "/v1/users/{user_id}", _ADMIN, _USERS, _path("user_id")),
+    _r("POST", "/v1/users/{user_id}/setup-link", _ADMIN, _USERS, _path("user_id"), _body("team_id")),
     _r("GET", "/v1/audit", _ADMIN, _SYSTEM),
     _r("GET", "/v1/ocr-services", _ADMIN, _SYSTEM),
     _r("POST", "/v1/ocr-services/scan", _ADMIN, _SYSTEM),
