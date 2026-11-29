@@ -175,6 +175,22 @@ def test_llm_provider_lifecycle(server: str, tmp_path: Path) -> None:
     assert "local-chat" not in ok(server, "provider", "list")
 
 
+def test_native_store_is_published_as_a_shared_provider(server: str, tmp_path: Path) -> None:
+    spec = tmp_path / "redis.yaml"
+    spec.write_text("name: shared-redis\nkind: vector_store\ntype: redis\nconfig: {url: 'redis://127.0.0.1:6379'}\n")
+    code, out = run(server, "provider", "add", "-f", str(spec))
+    assert code == 1 and "platform-published shared provider" in out
+    code, out = run(server, "provider", "add", "-f", str(spec), "--enable-for", "main")
+    assert code == 1 and "--enable-for needs --shared" in out
+    code, out = run(server, "provider", "add", "-f", str(spec), "--shared", "--enable-for", "nope")
+    assert code == 1 and "No team with slug or id 'nope'" in out
+    assert "Published vector_store provider shared-redis" in ok(
+        server, "provider", "add", "-f", str(spec), "--shared", "--enable-for", "main"
+    )
+    listed = json.loads(ok(server, "--json", "provider", "list"))
+    assert next(p for p in listed if p["name"] == "shared-redis")["shared"] is True
+
+
 def test_provider_secrets(server: str, tmp_path: Path) -> None:
     spec = tmp_path / "p.yaml"
     spec.write_text(

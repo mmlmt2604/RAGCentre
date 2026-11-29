@@ -283,6 +283,18 @@ def _provider_rows(items: Sequence[dict[str, Any]]) -> None:
 @provider_app.command("add")
 def provider_add(
     file: Annotated[Path, typer.Option("-f", "--file", help="Provider YAML or JSON: name, kind, type, config.")],
+    shared: Annotated[
+        bool,
+        typer.Option(
+            "--shared",
+            help="Publish a platform-wide provider (administrators only). Stores that use their own database "
+            "client, such as Qdrant, pgvector and Redis, can only be published this way.",
+        ),
+    ] = False,
+    enable_for: Annotated[
+        list[str] | None,
+        typer.Option("--enable-for", help="With --shared: a team slug or id to enable it for. Repeatable."),
+    ] = None,
 ) -> None:
     """Create a provider from a file.
 
@@ -290,6 +302,8 @@ def provider_add(
     ``secrets: {api_key: {env: OPENAI_API_KEY}}``. Secret values never belong in files; use
     ``provider set-secret NAME KEY --value-stdin`` for stored secrets.
     """
+    if enable_for and not shared:
+        _fail("--enable-for needs --shared")
     spec = _load_file(file)
     if not isinstance(spec, dict):
         _fail(f"{file} must contain a mapping with name, kind, type and config")
@@ -298,10 +312,20 @@ def provider_add(
         if not isinstance(ref, dict) or set(ref) != {"env"}:
             _fail(f"secret {key!r} in {file}: only environment references ({{env: VAR}}) are allowed in files")
     with _api() as api:
-        created = api.post("/providers", json=spec)
+        known = api.teams()
+        team_ids = []
+        for ref in enable_for or []:
+            match = next((t for t in known if ref in (t["id"], t["slug"])), None)
+            if match is None:
+                _fail(f"No team with slug or id {ref!r}.")
+            team_ids.append(match["id"])
+        created = api.post("/shared-providers" if shared else "/providers", json=spec)
         for key, ref in secrets.items():
             created = api.put(f"/providers/{created['id']}/secrets/{key}", json={"env": ref["env"]})
-    _emit(created, lambda: typer.echo(f"Created {created['kind']} provider {created['name']} ({created['id']})."))
+        for team_id in team_ids:
+            api.put(f"/providers/{created['id']}/teams/{team_id}")
+    verb = "Published" if shared else "Created"
+    _emit(created, lambda: typer.echo(f"{verb} {created['kind']} provider {created['name']} ({created['id']})."))
 
 
 @provider_app.command("list")
