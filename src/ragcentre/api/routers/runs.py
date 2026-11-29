@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
+from ragcentre import audit
 from ragcentre.api import authz
 from ragcentre.api.capabilities import Capability
 from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.api.principal import Principal
+from ragcentre.audit import Action, Actor, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.models import api
 from ragcentre.pipeline.status import get_pipeline, run_out, run_state
@@ -74,7 +76,7 @@ def retry_run(
     from ragcentre.errors import NotFound
     from ragcentre.timeutil import now_iso
 
-    authz.require_run(ctx, principal, run_id)
+    team_id = authz.require_run(ctx, principal, run_id)
     with ctx.db.write() as conn:
         cur = conn.execute(
             "UPDATE node_runs SET status='pending', attempt=0, error_code=NULL, error_message=NULL, run_after=? "
@@ -83,6 +85,13 @@ def retry_run(
         )
         if cur.rowcount == 0:  # deleted since the check above
             raise NotFound(f"Node run {run_id} was not found.")
+    audit.record(
+        ctx,
+        Actor.of(principal),
+        Action.NODE_RUN_RETRY,
+        team_id=team_id,
+        target=Target(TargetType.NODE_RUN, str(run_id)),
+    )
     row = ctx.db.one("SELECT * FROM node_runs WHERE id = ?", (run_id,))
     if row is None:
         raise NotFound(f"Node run {run_id} was not found.")

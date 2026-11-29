@@ -6,8 +6,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from ragcentre.api.deps import get_ctx
+from ragcentre import audit
+from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
+from ragcentre.api.principal import Principal
+from ragcentre.audit import Action, Actor, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.errors import NotFound
 from ragcentre.models import api
@@ -32,8 +35,14 @@ def get_teams(params: PageParams = Depends(page_params), ctx: AppContext = Depen
 
 
 @router.post("/teams", response_model=api.Team, status_code=201)
-def post_team(body: api.TeamCreate, ctx: AppContext = Depends(get_ctx)) -> api.Team:
-    return _out(create_team(ctx.db, body.name, body.slug))
+def post_team(
+    body: api.TeamCreate, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.Team:
+    team = create_team(ctx.db, body.name, body.slug)
+    audit.record(
+        ctx, Actor.of(principal), Action.TEAM_CREATE, team_id=team["id"], target=Target(TargetType.TEAM, team["id"])
+    )
+    return _out(team)
 
 
 @router.get("/teams/{team_id}", response_model=api.Team)
@@ -45,9 +54,20 @@ def get_team(team_id: str, ctx: AppContext = Depends(get_ctx)) -> api.Team:
 
 
 @router.patch("/teams/{team_id}", response_model=api.Team)
-def patch_team(team_id: str, body: api.TeamPatch, ctx: AppContext = Depends(get_ctx)) -> api.Team:
+def patch_team(
+    team_id: str,
+    body: api.TeamPatch,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> api.Team:
     """Change a team's name, slug, status or external group mapping. Only the fields sent change."""
+    before = ctx.db.scalar("SELECT status FROM teams WHERE id = ?", (team_id,))
     team = update_team(ctx.db, team_id, body.model_dump(exclude_unset=True))
     if team is None:
         raise _not_found(team_id)
+    # One row per PATCH: a change of status is the event that matters, whatever else the request changed.
+    action = Action.TEAM_UPDATE
+    if before is not None and team["status"] != before:
+        action = Action.TEAM_ARCHIVE if team["status"] == "archived" else Action.TEAM_UNARCHIVE
+    audit.record(ctx, Actor.of(principal), action, team_id=team["id"], target=Target(TargetType.TEAM, team["id"]))
     return _out(team)

@@ -6,10 +6,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Response
 
+from ragcentre import audit
 from ragcentre.api import authz
 from ragcentre.api.deps import get_ctx, get_principal, get_team
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.api.principal import Principal
+from ragcentre.audit import Action, Actor, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.errors import Forbidden
 from ragcentre.models import api
@@ -23,6 +25,11 @@ def _schema(spec: Any) -> dict[str, Any]:
     schema: dict[str, Any] = spec.config_model.model_json_schema()
     schema.pop("title", None)
     return schema
+
+
+def _audit(ctx: AppContext, principal: Principal, action: Action, provider_id: str, team_id: str | None = None) -> None:
+    team_id = team_id or authz.team_of_provider(ctx, provider_id)
+    audit.record(ctx, Actor.of(principal), action, team_id=team_id, target=Target(TargetType.PROVIDER, provider_id))
 
 
 def provider_out(ctx: AppContext, row: ProviderRow, usage: dict[str, int] | None = None) -> api.Provider:
@@ -102,6 +109,7 @@ def create_provider(
     if not (principal.platform_admin or principal.request_cache.get("open")):
         raise Forbidden("Providers are managed by platform administrators.")
     row = ctx.providers.create(body.name, body.kind, body.type, body.config)
+    _audit(ctx, principal, Action.PROVIDER_CREATE, row.id)
     return provider_out(ctx, row)
 
 
@@ -123,6 +131,7 @@ def patch_provider(
 ) -> api.Provider:
     authz.require_provider(ctx, principal, provider_id)
     row = ctx.providers.update(provider_id, body.config)
+    _audit(ctx, principal, Action.PROVIDER_UPDATE, provider_id)
     if row.secrets_reset:
         response.headers["X-RAGCentre-Secrets-Reset"] = "true"
     return provider_out(ctx, row)
@@ -133,7 +142,9 @@ def delete_provider(
     provider_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
 ) -> Response:
     authz.require_provider(ctx, principal, provider_id)
+    team_id = authz.team_of_provider(ctx, provider_id)
     ctx.providers.delete(provider_id)
+    _audit(ctx, principal, Action.PROVIDER_DELETE, provider_id, team_id)
     return Response(status_code=204)
 
 
@@ -160,6 +171,7 @@ def set_secret(
 ) -> api.Provider:
     authz.require_provider(ctx, principal, provider_id)
     ctx.providers.set_secret(provider_id, key, env=body.env, value=body.value)
+    _audit(ctx, principal, Action.PROVIDER_SECRET_SET, provider_id)
     return provider_out(ctx, ctx.providers.get(provider_id))
 
 
@@ -169,4 +181,5 @@ def delete_secret(
 ) -> api.Provider:
     authz.require_provider(ctx, principal, provider_id)
     ctx.providers.delete_secret(provider_id, key)
+    _audit(ctx, principal, Action.PROVIDER_SECRET_DELETE, provider_id)
     return provider_out(ctx, ctx.providers.get(provider_id))

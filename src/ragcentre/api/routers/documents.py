@@ -12,10 +12,12 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from fastapi.responses import JSONResponse
 
+from ragcentre import audit
 from ragcentre.api import authz
 from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.api.principal import Principal
+from ragcentre.audit import Action, Actor, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.errors import Conflict, ErrorCode, NotFound, RagError, ValidationFailed
 from ragcentre.hashing import new_id
@@ -321,11 +323,18 @@ def patch_document(
 def delete_document(
     document_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
 ) -> api.Document:
-    authz.require_document(ctx, principal, document_id)
+    team_id = authz.require_document(ctx, principal, document_id)
     _get(ctx, document_id)
     with document_lock(ctx.settings.data_dir, document_id), ctx.db.write() as conn:
         on_document_deleted(conn, document_id)
         result = _out(ctx, document_id)
+    audit.record(
+        ctx,
+        Actor.of(principal),
+        Action.DOCUMENT_DELETE,
+        team_id=team_id,
+        target=Target(TargetType.DOCUMENT, document_id),
+    )
     return result
 
 

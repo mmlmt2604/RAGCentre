@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 
+from ragcentre import audit
 from ragcentre.api import authz
 from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.api.principal import Principal
+from ragcentre.audit import Action, Actor, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.errors import Conflict, NotFound, ValidationFailed
 from ragcentre.eval import runner
@@ -94,7 +96,7 @@ def get_dataset_items(
 def delete_dataset(
     dataset_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
 ) -> Response:
-    authz.require_dataset(ctx, principal, dataset_id)
+    team_id = authz.require_dataset(ctx, principal, dataset_id)
     _dataset_out(ctx, dataset_id)
     with ctx.db.write() as conn:
         busy = conn.execute(
@@ -107,6 +109,13 @@ def delete_dataset(
         conn.execute(f"DELETE FROM eval_summaries WHERE run_id IN ({runs})", (dataset_id,))
         conn.execute("DELETE FROM eval_runs WHERE dataset_id = ?", (dataset_id,))
         conn.execute("DELETE FROM eval_datasets WHERE id = ?", (dataset_id,))
+    audit.record(
+        ctx,
+        Actor.of(principal),
+        Action.EVAL_DATASET_DELETE,
+        team_id=team_id,
+        target=Target(TargetType.EVAL_DATASET, dataset_id),
+    )
     return Response(status_code=204)
 
 
@@ -133,10 +142,13 @@ def list_runs(
 def create_run(
     body: api.EvalRunCreate, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
 ) -> api.EvalRun:
-    authz.require_dataset(ctx, principal, body.dataset_id)
+    team_id = authz.require_dataset(ctx, principal, body.dataset_id)
     for pipeline_id in body.pipeline_ids:
         authz.require_pipeline(ctx, principal, pipeline_id)
     run_id = runner.create_run(ctx, body.dataset_id, body.pipeline_ids, body.k_values, body.allow_partial)
+    audit.record(
+        ctx, Actor.of(principal), Action.EVAL_RUN_CREATE, team_id=team_id, target=Target(TargetType.EVAL_RUN, run_id)
+    )
     return api.EvalRun.model_validate(runner.run_out(ctx, run_id))
 
 

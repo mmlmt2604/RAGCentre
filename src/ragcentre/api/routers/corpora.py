@@ -8,10 +8,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
+from ragcentre import audit
 from ragcentre.api import authz
 from ragcentre.api.deps import get_ctx, get_principal, get_team, get_team_or_none
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.api.principal import Principal
+from ragcentre.audit import Action, Actor, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.errors import Conflict, ErrorCode, GuardError, ImmutableField, NotFound, TeamConflict, ValidationFailed
 from ragcentre.hashing import new_id
@@ -29,6 +31,12 @@ def _get(ctx: AppContext, corpus_id: str) -> dict[str, object]:
     if row is None:
         raise NotFound(f"Corpus {corpus_id} was not found.")
     return dict(row)
+
+
+def _audit_update(ctx: AppContext, principal: Principal, team_id: str, corpus_id: str) -> None:
+    audit.record(
+        ctx, Actor.of(principal), Action.CORPUS_UPDATE, team_id=team_id, target=Target(TargetType.CORPUS, corpus_id)
+    )
 
 
 def _out(ctx: AppContext, corpus_id: str) -> api.Corpus:
@@ -57,7 +65,10 @@ def _out(ctx: AppContext, corpus_id: str) -> api.Corpus:
 
 @router.post("/corpora", response_model=api.Corpus, status_code=201)
 def create_corpus(
-    body: api.CorpusCreate, ctx: AppContext = Depends(get_ctx), team: dict[str, Any] = Depends(get_team)
+    body: api.CorpusCreate,
+    ctx: AppContext = Depends(get_ctx),
+    team: dict[str, Any] = Depends(get_team),
+    principal: Principal = Depends(get_principal),
 ) -> api.Corpus:
     if body.team_id is not None and body.team_id not in (team["id"], team["slug"]):
         raise TeamConflict("The team in the request body differs from the team the request is addressed to.")
@@ -73,6 +84,9 @@ def create_corpus(
         )
     except sqlite3.IntegrityError:
         raise Conflict(f"A corpus named {body.name!r} already exists.") from None
+    audit.record(
+        ctx, Actor.of(principal), Action.CORPUS_CREATE, team_id=team["id"], target=Target(TargetType.CORPUS, corpus_id)
+    )
     return _out(ctx, corpus_id)
 
 
@@ -101,7 +115,7 @@ def update_schema(
     ctx: AppContext = Depends(get_ctx),
     principal: Principal = Depends(get_principal),
 ) -> api.Corpus:
-    authz.require_corpus(ctx, principal, corpus_id)
+    team_id = authz.require_corpus(ctx, principal, corpus_id)
     validate_schema(body.model_dump())
     with ctx.db.write() as conn:
         previous = json.loads(str(_get(ctx, corpus_id)["metadata_schema"]))
@@ -112,6 +126,7 @@ def update_schema(
         if incoming != previous:
             conn.execute("UPDATE corpora SET metadata_schema = ? WHERE id = ?", (json.dumps(incoming), corpus_id))
             reset_vector_runs(conn, corpus_id)
+    _audit_update(ctx, principal, team_id, corpus_id)
     return _out(ctx, corpus_id)
 
 
@@ -123,7 +138,7 @@ def rename_corpus(
     principal: Principal = Depends(get_principal),
 ) -> api.Corpus:
     """Rename a corpus. Ids, documents and pipelines are unaffected."""
-    authz.require_corpus(ctx, principal, corpus_id)
+    team_id = authz.require_corpus(ctx, principal, corpus_id)
     name = body.name.strip()
     if not name:
         raise ValidationFailed("Give the corpus a name.")
@@ -132,6 +147,7 @@ def rename_corpus(
         ctx.db.execute("UPDATE corpora SET name = ? WHERE id = ?", (name, corpus_id))
     except sqlite3.IntegrityError:
         raise Conflict(f"A corpus named {name!r} already exists.") from None
+    _audit_update(ctx, principal, team_id, corpus_id)
     return _out(ctx, corpus_id)
 
 
@@ -150,7 +166,7 @@ def set_active(
     ctx: AppContext = Depends(get_ctx),
     principal: Principal = Depends(get_principal),
 ) -> api.Corpus:
-    authz.require_corpus(ctx, principal, corpus_id)
+    team_id = authz.require_corpus(ctx, principal, corpus_id)
     authz.require_pipeline(ctx, principal, body.pipeline_id)
     pipeline = ctx.db.one("SELECT * FROM pipelines WHERE id = ? AND corpus_id = ?", (body.pipeline_id, corpus_id))
     if pipeline is None:
@@ -165,4 +181,5 @@ def set_active(
             details={"status": health.status, "coverage": health.coverage},
         )
     ctx.db.execute("UPDATE corpora SET active_pipeline_id = ? WHERE id = ?", (body.pipeline_id, corpus_id))
+    _audit_update(ctx, principal, team_id, corpus_id)
     return _out(ctx, corpus_id)

@@ -8,10 +8,12 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
+from ragcentre import audit
 from ragcentre.api import authz
 from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.api.principal import Principal
+from ragcentre.audit import Action, Actor, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.errors import NotFound
 from ragcentre.models import api
@@ -74,11 +76,19 @@ def create(
     ctx: AppContext = Depends(get_ctx),
     principal: Principal = Depends(get_principal),
 ) -> JSONResponse:
-    authz.require_corpus(ctx, principal, corpus_id)
+    team_id = authz.require_corpus(ctx, principal, corpus_id)
     if dry_run:
         data = api.PipelinePlan.model_validate(plan(ctx, corpus_id, body)).model_dump(mode="json")
         return JSONResponse(data, status_code=200)
-    data = pipeline_out(ctx, create_pipeline(ctx, corpus_id, body)).model_dump(mode="json")
+    pipeline_id = create_pipeline(ctx, corpus_id, body)
+    audit.record(
+        ctx,
+        Actor.of(principal),
+        Action.PIPELINE_CREATE,
+        team_id=team_id,
+        target=Target(TargetType.PIPELINE, pipeline_id),
+    )
+    data = pipeline_out(ctx, pipeline_id).model_dump(mode="json")
     return JSONResponse(data, status_code=201)
 
 
@@ -134,7 +144,7 @@ def diff(
 def retry_failed(
     pipeline_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
 ) -> api.RetryResult:
-    authz.require_pipeline(ctx, principal, pipeline_id)
+    team_id = authz.require_pipeline(ctx, principal, pipeline_id)
     pipeline = get_pipeline(ctx, pipeline_id)
     from ragcentre.timeutil import now_iso
 
@@ -143,6 +153,13 @@ def retry_failed(
         "WHERE corpus_id = ? AND node_fp IN (SELECT node_fp FROM pipeline_nodes WHERE pipeline_id = ?) AND status = 'failed'",
         (now_iso(), pipeline["corpus_id"], pipeline_id),
     )
+    audit.record(
+        ctx,
+        Actor.of(principal),
+        Action.PIPELINE_RETRY_FAILED,
+        team_id=team_id,
+        target=Target(TargetType.PIPELINE, pipeline_id),
+    )
     return api.RetryResult(retried=cur.rowcount)
 
 
@@ -150,6 +167,13 @@ def retry_failed(
 def archive(
     pipeline_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
 ) -> api.Pipeline:
-    authz.require_pipeline(ctx, principal, pipeline_id)
+    team_id = authz.require_pipeline(ctx, principal, pipeline_id)
     archive_pipeline(ctx, pipeline_id)
+    audit.record(
+        ctx,
+        Actor.of(principal),
+        Action.PIPELINE_ARCHIVE,
+        team_id=team_id,
+        target=Target(TargetType.PIPELINE, pipeline_id),
+    )
     return pipeline_out(ctx, pipeline_id)

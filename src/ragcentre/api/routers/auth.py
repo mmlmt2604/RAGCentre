@@ -10,9 +10,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
 
+from ragcentre import audit
 from ragcentre.accounts import SESSION_COOKIE, normalize_username
 from ragcentre.api.deps import get_ctx, get_principal, require_session
 from ragcentre.api.principal import Principal
+from ragcentre.audit import Action, Actor, Outcome, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.errors import InvalidCredentials, RateLimited, SetupUnavailable
 from ragcentre.models import api
@@ -66,6 +68,13 @@ def _me(ctx: AppContext, user: Mapping[str, Any]) -> api.Me:
             for m in memberships
         ],
     )
+
+
+def _login_failed(ctx: AppContext, username: str) -> None:
+    """Record a failed login against the account it tried, when there is one. The name typed is never stored."""
+    row = ctx.db.one("SELECT id FROM users WHERE username = ?", (normalize_username(username),))
+    target = Target(TargetType.USER, row["id"]) if row is not None else None
+    audit.record(ctx, Actor.anonymous(), Action.AUTH_LOGIN_FAILED, target=target, outcome=Outcome.INVALID_CREDENTIALS)
 
 
 def _setup_allowed(ctx: AppContext) -> bool:
@@ -141,24 +150,30 @@ def login(
     if user is None:
         for key in keys:
             _limiter.record(key)
+        _login_failed(ctx, body.username)
         raise InvalidCredentials("Wrong username or password.")
     try:
         token, csrf = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
     except InvalidCredentials:
         for key in keys:
             _limiter.record(key)
+        _login_failed(ctx, body.username)
         raise
     for key in keys:
         _limiter.reset(key)
+    audit.record(ctx, Actor.session(user["id"]), Action.AUTH_LOGIN)
     _set_session_cookie(response, request, token)
     return api.AuthSession(csrf=csrf, user=_me(ctx, user))
 
 
 @router.post("/auth/logout", status_code=204)
-def logout(request: Request, ctx: AppContext = Depends(get_ctx), _: Principal = Depends(require_session)) -> Response:
+def logout(
+    request: Request, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(require_session)
+) -> Response:
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         ctx.accounts.revoke_session(token)
+    audit.record(ctx, Actor.of(principal), Action.AUTH_LOGOUT)
     response = Response(status_code=204)
     response.delete_cookie(SESSION_COOKIE, path="/")
     return response
@@ -173,6 +188,9 @@ def change_password(
 ) -> Response:
     assert principal.user_id is not None  # a session principal always has a user
     ctx.accounts.change_password(principal.user_id, body.current_password, body.new_password)
+    audit.record(
+        ctx, Actor.of(principal), Action.AUTH_PASSWORD_CHANGE, target=Target(TargetType.USER, principal.user_id)
+    )
     response = Response(status_code=204)
     response.delete_cookie(SESSION_COOKIE, path="/")
     return response
