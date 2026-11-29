@@ -1,10 +1,11 @@
+import { providerConfig, isBuiltin } from "../providers/model";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, CircleCheck, CircleX, FileUp, RotateCw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMatch, useNavigate, useSearchParams } from "react-router";
 import { ApiError, request, upload } from "../../api/client";
 import { useCorpora, useOcr, useProviders } from "../../api/hooks";
-import type { Corpus, Document, OcrService, OcrStatus, Pipeline, Provider } from "../../api/types";
+import type { Corpus, Document, OcrService, OcrStatus, Pipeline, ProviderInfo as Provider } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Field, TextInput } from "../../components/Field";
 import { Fingerprint } from "../../components/Fingerprint";
@@ -198,7 +199,7 @@ function Flow({
   };
   const paneRef = useRef<HTMLDivElement>(null);
 
-  const textParser = providers.find((p) => p.kind === "parser" && p.builtin)?.name ?? "builtin-text";
+  const textParser = providers.find((p) => p.kind === "parser" && isBuiltin(p))?.name ?? "builtin-text";
   const takenCorpora = useMemo(() => new Set(corpora.filter((x) => x.id !== made.corpus?.id).map((x) => x.name)), [corpora, made.corpus]);
 
   // The provider names the choices resolve to, computed the same way the requests are, so the
@@ -650,7 +651,7 @@ function ParseStep({ c, set, errors, providers, ocrStatus, textParser, arrival, 
   onAnimationEnd: () => void;
   onFound: (service: OcrService, label: string) => void;
 }) {
-  const existing = providers.filter((p) => p.kind === "parser" && !p.builtin);
+  const existing = providers.filter((p) => p.kind === "parser" && !isBuiltin(p));
   const found = (ocrStatus?.services ?? []).filter((s) => !s.provider_id);
   const p = c.parser;
   return (
@@ -661,7 +662,7 @@ function ParseStep({ c, set, errors, providers, ocrStatus, textParser, arrival, 
       <div className="sr-only" role="status">{arrival?.message}</div>
       <div className="wl-opts" role="radiogroup" aria-labelledby="wl-title">
         {existing.map((e) => (
-          <Option key={e.id} name="parser" checked={p.mode === "existing" && p.name === e.name} onSelect={() => set({ parser: { mode: "existing", name: e.name } })} title={<span className="mono">{e.name}</span>} meta={String(e.config.base_url ?? e.type)} tag={<Tag>registered</Tag>}>
+          <Option key={e.id} name="parser" checked={p.mode === "existing" && p.name === e.name} onSelect={() => set({ parser: { mode: "existing", name: e.name } })} title={<span className="mono">{e.name}</span>} meta={String(providerConfig(e).base_url ?? e.type)} tag={<Tag>registered</Tag>}>
             Text files stay in-process; everything else goes to this service.
           </Option>
         ))}
@@ -735,7 +736,7 @@ function EmbedStep({ c, set, errors, providers }: StepProps & { providers: Provi
       <Head title="Which model embeds the chunks?">The embedder turns each chunk into a vector. Changing it later re-embeds and re-indexes, but parsing and chunking are reused.</Head>
       <div className="wl-opts" role="radiogroup" aria-labelledby="wl-title">
         {existing.map((p) => (
-          <Option key={p.id} name="embedder" checked={e.mode === "existing" && e.name === p.name} onSelect={() => set({ embedder: { mode: "existing", name: p.name } })} title={<span className="mono">{p.name}</span>} meta={String(p.config.model ?? p.type)} tag={<Tag>registered</Tag>} />
+          <Option key={p.id} name="embedder" checked={e.mode === "existing" && e.name === p.name} onSelect={() => set({ embedder: { mode: "existing", name: p.name } })} title={<span className="mono">{p.name}</span>} meta={String(providerConfig(p).model ?? p.type)} tag={<Tag>registered</Tag>} />
         ))}
         <Option name="embedder" checked={e.mode === "hash"} onSelect={() => set({ embedder: { mode: "hash" } })} title="Built-in hash embedder" tag={<Tag>no setup</Tag>}>
           Lexical hashing; no model or GPU. Good for trying RAGCentre, not for real semantic search.

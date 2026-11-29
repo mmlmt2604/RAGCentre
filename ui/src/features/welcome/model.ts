@@ -1,5 +1,6 @@
+import { providerConfig, isBuiltin } from "../providers/model";
 // First-run setup: the choices the welcome flow collects and the requests that realise them.
-import type { OcrService, OcrStatus, PipelineConfig, Provider, ProviderCreate } from "../../api/types";
+import type { OcrService, OcrStatus, PipelineConfig, ProviderInfo as Provider, ProviderCreate } from "../../api/types";
 import { PROVIDER_NAME_RE } from "../../lib/configSchema";
 import { ENGINES, shimCommand, urlPort, type EngineId, type RunWith } from "./engines";
 
@@ -44,7 +45,7 @@ export interface Choices {
 
 export function defaultChoices(providers: Provider[], services: OcrService[], status?: OcrStatus): Choices {
   const shim = services.find((s) => !s.provider_id && s.state !== "engine_down" && s.state !== "offline");
-  const existingParser = providers.find((p) => p.kind === "parser" && !p.builtin);
+  const existingParser = providers.find((p) => p.kind === "parser" && !isBuiltin(p));
   const embedder = providers.find((p) => p.kind === "embedder");
   const store = providers.find((p) => p.kind === "vector_store");
   return {
@@ -66,7 +67,7 @@ export function guideDetails(choice: GuideChoice, status: OcrStatus, providers: 
   const command = shimCommand(engine, choice.runWith, status.in_container);
   const registered = choice.runWith === "remote"
     ? undefined
-    : providers.find((p) => p.kind === "parser" && p.type === "http" && urlPort(p.config.base_url) === engine.port);
+    : providers.find((p) => p.kind === "parser" && p.type === "http" && urlPort(providerConfig(p).base_url) === engine.port);
   const watchUrl = status.discovery_enabled && !registered ? command.watchUrl : null;
   const manualUrl = !registered && (choice.runWith === "remote" || !status.discovery_enabled)
     ? choice.url ?? command.watchUrl ?? `http://<host>:${engine.port}`

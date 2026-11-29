@@ -1,4 +1,4 @@
-import type { Provider, ProviderKind } from "../../api/types";
+import type { Provider, ProviderInfo, SharedProvider, ProviderKind } from "../../api/types";
 
 export const KINDS: ProviderKind[] = ["parser", "chunker", "embedder", "reranker", "vector_store", "llm"];
 
@@ -18,4 +18,11 @@ export function secretSummary(p: Provider): { key: string; set: boolean; detail:
     set: s.set,
     detail: !s.set ? "not set" : s.source === "env" ? `from $${s.env_var ?? "?"}` : "stored, encrypted",
   }));
+}
+
+export const isManaged = (p: ProviderInfo): p is SharedProvider => !("config" in p);
+export const isBuiltin = (p: ProviderInfo) => "builtin" in p && p.builtin;
+export function providerConfig(p: ProviderInfo | undefined): Record<string, unknown> {
+  if (!p) return {};
+  return "config" in p ? p.config : { model: p.model, dimensions: p.dimensions, capabilities: p.capabilities, options_schema: p.options_schema };
 }

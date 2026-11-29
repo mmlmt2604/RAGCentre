@@ -39,9 +39,18 @@ export interface Provider {
   fingerprint: string;
   secrets: Record<string, { source: "env" | "stored"; set: boolean; env_var: string | null }>;
   builtin: boolean;
+  team_id?: string | null; shared?: boolean;
   used_by_pipelines: number;                 // non-archived pipelines referencing it
   created_at: ISODate; updated_at: ISODate;
 }
+export interface SharedProvider {
+  id: UUID; name: string; kind: ProviderKind; type: string;
+  model: string | null; shared: true; dimensions: number | null;
+  capabilities: Record<string, unknown> | null; options_schema: Record<string, unknown> | null;
+}
+export type ProviderInfo = Provider | SharedProvider;
+export interface TeamProviderTestResult { ok: boolean; outcome: "unreachable" | "rejected_credentials" | "other"; message: string }
+export type ProviderCheck = ProviderTestResult | TeamProviderTestResult;
 export interface ProviderCreate { name: string; kind: ProviderKind; type: string; config: Record<string, unknown> }
 export interface ProviderPatch { config: Record<string, unknown> }   // merged into the current config
 export type SecretSet = { env: string } | { value: string };

@@ -1,8 +1,9 @@
+import { providerConfig } from "../providers/model";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useOcr } from "../../api/hooks";
-import type { EnrichMode, PipelineConfig, PipelineNode, Provider, ProviderType } from "../../api/types";
+import type { EnrichMode, PipelineConfig, PipelineNode, ProviderInfo as Provider, ProviderType } from "../../api/types";
 import { Button, IconButton } from "../../components/Button";
 import { Checkbox, Field, Select, TextInput } from "../../components/Field";
 import { NumberInput } from "../../components/NumberInput";
@@ -207,7 +208,7 @@ export function NodeEditor({
               routes.splice(i + d, 0, item!);
               onChange({ ...node, routes });
             };
-            const specs = optionSpecs(providers.find((p) => p.kind === "parser" && p.name === r.provider)?.config.options_schema);
+            const specs = optionSpecs(providerConfig(providers.find((p) => p.kind === "parser" && p.name === r.provider)).options_schema);
             return (
               <div key={i} className={specs ? "route route--schema" : "route"}>
                 <span className="route__n mono">{i + 1}</span>

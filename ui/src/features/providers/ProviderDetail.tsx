@@ -12,7 +12,7 @@ import {
   useSetSecret,
   useTestProvider,
 } from "../../api/hooks";
-import type { ParserCheck, Provider, ProviderTestResult, ProviderType, StoreCapabilities, StoreCheck } from "../../api/types";
+import type { ParserCheck, Provider, ProviderCheck, ProviderType, StoreCapabilities, StoreCheck } from "../../api/types";
 import { Button, ButtonLink } from "../../components/Button";
 import { ConfigFields, LockedSettings } from "../../components/ConfigForm";
 import { ConfirmDialog } from "../../components/Dialog";
@@ -25,7 +25,7 @@ import { nextStep } from "../../lib/errors";
 import { duration, plural } from "../../lib/format";
 import { useToast } from "../../lib/toast";
 import { OcrPanel } from "../ocr/OcrPanel";
-import { KIND_LABEL } from "./model";
+import { KIND_LABEL, isManaged } from "./model";
 import { SecretInput, type SecretDraft } from "./SecretInput";
 import { StoreCapabilitiesPanel } from "./StoreCapabilities";
 
@@ -54,6 +54,14 @@ export function ProviderDetail() {
       </div>
     );
   }
+  if (isManaged(p)) return (
+    <div className="page-pad prov-detail">
+      <BackLink />
+      <h1 className="mono">{p.name}</h1>
+      <p>Managed by your platform administrator</p>
+      <p>{type.label}{p.model ? ` · ${p.model}` : ""}{p.dimensions ? ` · ${p.dimensions} dimensions` : ""}</p>
+    </div>
+  );
   return <Detail key={p.id} p={p} type={type} />;
 }
 
@@ -162,9 +170,15 @@ function Detail({ p, type }: { p: Provider; type: ProviderType }) {
 
 // ---------- test ----------
 
-export function TestResultView({ result, error }: { result: ProviderTestResult | undefined; error: unknown }) {
+export function TestResultView({ result, error }: { result: ProviderCheck | undefined; error: unknown }) {
   if (error) return <ErrorState error={error} title="The test could not run" />;
   if (!result) return null;
+  if ("outcome" in result) return (
+    <section className={`prov-test ${result.ok ? "prov-test--ok" : "prov-test--fail"}`} aria-live="polite">
+      <h2>{result.ok ? "Connection works" : "Connection failed"}</h2>
+      <p>{result.message}</p>
+    </section>
+  );
   return (
     <section className={`prov-test ${result.ok ? "prov-test--ok" : "prov-test--fail"}`} aria-live="polite" aria-labelledby="test-title">
       <h2 id="test-title" className="prov-test__title">

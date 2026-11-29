@@ -31,8 +31,9 @@ import type {
   PipelinePlan,
   PipelineStatus,
   Provider,
+  ProviderInfo,
+  ProviderCheck,
   ProviderCreate,
-  ProviderTestResult,
   ProviderType,
   QueryRequest,
   QueryResponse,
@@ -210,7 +211,7 @@ export function usePipelineStatus(id: string | undefined) {
 }
 
 export function useProviders() {
-  return useQuery({ queryKey: keys.providers, queryFn: () => request<Page<Provider>>("/providers", { query: { limit: 500 } }) });
+  return useQuery({ queryKey: keys.providers, queryFn: () => request<Page<ProviderInfo>>("/providers", { query: { limit: 500 } }) });
 }
 
 /** OCR shims and their readiness. Polls while the tab is visible, faster while a test runs. */
@@ -244,7 +245,7 @@ export function useOcrCheck(id: string) {
 }
 
 export function useProvider(id: string | undefined) {
-  return useQuery({ queryKey: keys.provider(id ?? ""), queryFn: () => request<Provider>(`/providers/${id}`), enabled: Boolean(id) });
+  return useQuery({ queryKey: keys.provider(id ?? ""), queryFn: () => request<ProviderInfo>(`/providers/${id}`), enabled: Boolean(id) });
 }
 
 export function useProviderTypes() {
@@ -433,7 +434,7 @@ export function useTestProvider(id: string) {
   const qc = useQueryClient();
   return useMutation({
     // A deep test checks a sample document or a vector store's live behavior.
-    mutationFn: (deep?: boolean) => request<ProviderTestResult>(`/providers/${id}/test`, { method: "POST", query: deep ? { deep: "true" } : undefined }),
+    mutationFn: (deep?: boolean) => request<ProviderCheck>(`/providers/${id}/test`, { method: "POST", query: deep ? { deep: "true" } : undefined }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.provider(id) }),
   });
 }

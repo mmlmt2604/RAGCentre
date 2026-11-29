@@ -2,7 +2,7 @@ import { KeyRound, Plus } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useOcr, useProviders, useProviderTypes } from "../../api/hooks";
-import type { Provider } from "../../api/types";
+import type { ProviderInfo as Provider } from "../../api/types";
 import { ButtonLink } from "../../components/Button";
 import { Fingerprint } from "../../components/Fingerprint";
 import { ErrorState, SkeletonRows } from "../../components/States";
@@ -12,7 +12,7 @@ import { count } from "../../lib/format";
 import { FoundShims } from "../ocr/FoundShims";
 import { OcrIndicator, OcrServiceStatus } from "../ocr/OcrIndicator";
 import { isProblem } from "../ocr/model";
-import { KIND_LABEL, KINDS, secretSummary } from "./model";
+import { KIND_LABEL, KINDS, secretSummary, isManaged, isBuiltin, providerConfig } from "./model";
 
 export function ProviderList() {
   const providers = useProviders();
@@ -47,7 +47,7 @@ export function ProviderList() {
         <ErrorState error={providers.error} onRetry={() => void providers.refetch()} />
       ) : (
         KINDS.map((kind) => {
-          const rows = items.filter((p) => p.kind === kind).sort((a, b) => Number(b.builtin) - Number(a.builtin) || a.name.localeCompare(b.name));
+          const rows = items.filter((p) => p.kind === kind).sort((a, b) => Number(isBuiltin(b)) - Number(isBuiltin(a)) || a.name.localeCompare(b.name));
           const label = KIND_LABEL[kind];
           const parsers = kind === "parser";
           return (
@@ -93,7 +93,7 @@ export function ProviderList() {
                                 <Link to={`/providers/${p.id}`} className="strong-link mono" ref={p.id === added ? addedLink : undefined}>
                                   {p.name}
                                 </Link>
-                                {p.builtin ? <Badge>built in</Badge> : null}
+                                {isBuiltin(p) ? <Badge>built in</Badge> : null}
                               </span>
                             </td>
                             {parsers ? (
@@ -102,14 +102,14 @@ export function ProviderList() {
                               </td>
                             ) : null}
                             <td className="prov-col-type muted">{typeLabel(p)}</td>
-                            <td className="prov-key mono" title={keySettings(p.config) || undefined}>
-                              {keySettings(p.config) || <span className="muted">—</span>}
+                            <td className="prov-key mono" title={keySettings(providerConfig(p)) || undefined}>
+                              {isManaged(p) ? "Managed by your platform administrator" : keySettings(p.config) || <span className="muted">—</span>}
                             </td>
                             <td className="prov-col-fp">
-                              <Fingerprint value={p.fingerprint} label={`${p.name} fingerprint`} />
+                              {isManaged(p) ? <span className="muted">—</span> : <Fingerprint value={p.fingerprint} label={`${p.name} fingerprint`} />}
                             </td>
                             <td className="prov-col-secrets">
-                              {secretSummary(p).length === 0 ? (
+                              {isManaged(p) ? <span className="muted">—</span> : secretSummary(p).length === 0 ? (
                                 <span className="muted">none needed</span>
                               ) : (
                                 <span className="prov-secrets">
@@ -122,7 +122,7 @@ export function ProviderList() {
                                 </span>
                               )}
                             </td>
-                            <td className="rc-right num mono prov-col-used">{p.used_by_pipelines ? count(p.used_by_pipelines) : <span className="muted">0</span>}</td>
+                            <td className="rc-right num mono prov-col-used">{isManaged(p) ? <span className="muted">—</span> : p.used_by_pipelines ? count(p.used_by_pipelines) : <span className="muted">0</span>}</td>
                           </tr>
                           {problem ? (
                             <tr className="ocr-why">

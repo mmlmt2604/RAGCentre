@@ -841,11 +841,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List Providers
-         * @description Every provider for a platform administrator; the built-in one for a team owner (providers are
-         *     platform-owned until teams own providers).
-         */
+        /** List Providers */
         get: operations["list_providers_v1_providers_get"];
         put?: never;
         /** Create Provider */
@@ -913,6 +909,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/providers/{provider_id}/teams/{team_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Enable Provider */
+        put: operations["enable_provider_v1_providers__provider_id__teams__team_id__put"];
+        post?: never;
+        /** Disable Provider */
+        delete: operations["disable_provider_v1_providers__provider_id__teams__team_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/providers/{provider_id}/test": {
         parameters: {
             query?: never;
@@ -928,6 +942,24 @@ export interface paths {
          *     document and reports which RAGCentre features its output feeds.
          */
         post: operations["test_provider_v1_providers__provider_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shared-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Shared Providers */
+        get: operations["list_shared_providers_v1_shared_providers_get"];
+        put?: never;
+        /** Publish Provider */
+        post: operations["publish_provider_v1_shared_providers_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2250,6 +2282,13 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** Page[Union[Provider, SharedProvider]] */
+        Page_Union_Provider__SharedProvider__: {
+            /** Items */
+            items: (components["schemas"]["Provider"] | components["schemas"]["SharedProvider"])[];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** Page[User] */
         Page_User_: {
             /** Items */
@@ -2476,6 +2515,13 @@ export interface components {
             secrets: {
                 [key: string]: components["schemas"]["SecretState"];
             };
+            /**
+             * Shared
+             * @default false
+             */
+            shared: boolean;
+            /** Team Id */
+            team_id: string | null;
             /** Type */
             type: string;
             /** Updated At */
@@ -2818,6 +2864,38 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** SharedProvider */
+        SharedProvider: {
+            /** Capabilities */
+            capabilities: {
+                [key: string]: unknown;
+            } | null;
+            /** Dimensions */
+            dimensions: number | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "parser" | "chunker" | "embedder" | "reranker" | "vector_store" | "llm";
+            /** Model */
+            model: string | null;
+            /** Name */
+            name: string;
+            /** Options Schema */
+            options_schema: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Shared
+             * @default true
+             * @constant
+             */
+            shared: true;
+            /** Type */
+            type: string;
+        };
         /** SourceOut */
         SourceOut: {
             /** Id */
@@ -2930,6 +3008,18 @@ export interface components {
             slug?: string | null;
             /** Status */
             status?: ("active" | "archived") | null;
+        };
+        /** TeamProviderTestResult */
+        TeamProviderTestResult: {
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "unreachable" | "rejected_credentials" | "other";
         };
         /** User */
         User: {
@@ -4864,7 +4954,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_Provider_"];
+                    "application/json": components["schemas"]["Page_Union_Provider__SharedProvider__"];
                 };
             };
             /** @description Validation Error */
@@ -4931,7 +5021,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Provider"];
+                    "application/json": components["schemas"]["Provider"] | components["schemas"]["SharedProvider"];
                 };
             };
             /** @description Validation Error */
@@ -5108,6 +5198,66 @@ export interface operations {
             };
         };
     };
+    enable_provider_v1_providers__provider_id__teams__team_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_provider_v1_providers__provider_id__teams__team_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     test_provider_v1_providers__provider_id__test_post: {
         parameters: {
             query?: {
@@ -5127,7 +5277,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProviderTestResult"];
+                    "application/json": components["schemas"]["ProviderTestResult"] | components["schemas"]["TeamProviderTestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_shared_providers_v1_shared_providers_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Provider_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_provider_v1_shared_providers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Provider"];
                 };
             };
             /** @description Validation Error */

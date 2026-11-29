@@ -1,6 +1,7 @@
+import { providerConfig } from "../providers/model";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useOcrScan } from "../../api/hooks";
-import type { OcrService, OcrStatus, Provider } from "../../api/types";
+import type { OcrService, OcrStatus, ProviderInfo as Provider } from "../../api/types";
 import { Button } from "../../components/Button";
 import { CodeBlock } from "../../components/Code";
 import { Field, Segmented, TextInput } from "../../components/Field";
@@ -82,7 +83,7 @@ export function ShimGuide({ choice, status, providers, errors, onChange, onFound
       </div>
       {registered ? (
         <div className="wl-guide__status">
-          <span>{registered.name} is already registered at <code>{String(registered.config.base_url)}</code>.</span>
+          <span>{registered.name} is already registered at <code>{String(providerConfig(registered).base_url)}</code>.</span>
           <Button size="sm" onClick={() => onReuse(registered.name)}>Use {registered.name}</Button>
         </div>
       ) : (

@@ -1,5 +1,6 @@
+import { providerConfig } from "../providers/model";
 import { Plus, Trash2 } from "lucide-react";
-import type { PipelineConfig, Provider, QueryTransformConfig, RetrievalConfig, TransformMode } from "../../api/types";
+import type { PipelineConfig, ProviderInfo as Provider, QueryTransformConfig, RetrievalConfig, TransformMode } from "../../api/types";
 import { Button, IconButton } from "../../components/Button";
 import { Checkbox, Field, Select, TextInput } from "../../components/Field";
 import { NumberInput } from "../../components/NumberInput";
@@ -44,7 +45,7 @@ export function RetrievalEditor({
   const t = r.transform;
   const setTransform = (patch: Partial<QueryTransformConfig>) => onChange({ ...r, transform: { ...t!, ...patch } });
   const chosen = llms.find((p) => p.name === t?.provider);
-  const maxTokens = typeof chosen?.config.max_tokens === "number" ? chosen.config.max_tokens : 1024;
+  const maxTokens = typeof providerConfig(chosen).max_tokens === "number" ? providerConfig(chosen).max_tokens as number : 1024;
 
   return (
     <section className="retr" aria-labelledby="retr-title">

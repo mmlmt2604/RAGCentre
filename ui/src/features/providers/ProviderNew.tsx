@@ -35,7 +35,7 @@ export function ProviderNew() {
   const create = useCreateProvider();
   const qc = useQueryClient();
 
-  const source = from.data;
+  const source = from.data && "config" in from.data ? from.data : undefined;
   const kind = (source?.kind ?? params.get("kind")) as ProviderKind | null;
   const typeName = source?.type ?? params.get("type");
   const typesOfKind = (types.data?.items ?? []).filter((t) => t.kind === kind);
