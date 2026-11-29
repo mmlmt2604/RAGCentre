@@ -170,9 +170,9 @@ def test_an_owner_reads_only_their_own_teams_usage(world: World) -> None:
     w = world
     a, b, provider = w.teams["a"]["id"], w.teams["b"]["id"], shared_id(w)
     quotas.charge(w.ctx.db, a, provider, 120, calls=3)
-    quotas.charge(w.ctx.db, b, provider, 9999, calls=77)  # the other team's spend must never appear in A's view
+    quotas.charge(w.ctx.db, b, provider, 9876543, calls=2718281)  # the other team's spend must never appear in A's view
     quotas.set_budget(w.ctx.db, a, provider, 500)
-    quotas.set_budget(w.ctx.db, b, provider, 424242)
+    quotas.set_budget(w.ctx.db, b, provider, 31415926)
     quotas.set_ingest_concurrency(w.ctx.db, a, 2)
     body = w.call("a_owner", "GET", f"/v1/teams/{a}/usage").json()
     assert body["team_id"] == a and body["ingest_concurrency"] == 2 and body["paused"] is False
@@ -180,10 +180,10 @@ def test_an_owner_reads_only_their_own_teams_usage(world: World) -> None:
         {"provider_id": provider, "provider_name": "shared-hash", "daily_token_budget": 500, "used_today": 120}
     ]
     assert [(u["provider_name"], u["tokens"], u["calls"]) for u in body["usage"]] == [("shared-hash", 120, 3)]
-    for hidden in ("9999", "424242", "77", b):
+    for hidden in ("9876543", "31415926", "2718281", b):
         assert hidden not in str(body)
     admin = w.call("admin", "GET", f"/v1/teams/{b}/usage").json()
-    assert admin["usage"][0]["tokens"] == 9999 and admin["budgets"][0]["daily_token_budget"] == 424242
+    assert admin["usage"][0]["tokens"] == 9876543 and admin["budgets"][0]["daily_token_budget"] == 31415926
 
 
 def test_usage_is_closed_to_other_teams_viewers_editors_and_keys(world: World) -> None:
