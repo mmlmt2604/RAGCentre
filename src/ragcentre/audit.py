@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from ragcentre.ratelimit import RateWindow
 from ragcentre.timeutil import after, now_iso
@@ -237,6 +237,18 @@ class Actor:
         return cls.anonymous()
 
 
+@dataclass(frozen=True, slots=True)
+class KeyDetails:
+    """The creator and scope survive revocation. No key name, secret or hash enters the audit log."""
+
+    creator_user_id: str
+    scope: Literal["read", "full"]
+
+    def __post_init__(self) -> None:
+        if _ID.fullmatch(self.creator_user_id) is None or self.scope not in {"read", "full"}:
+            raise Refused("Key details must contain a creator id and a known scope.")
+
+
 @dataclass
 class AuditLog:
     """Per-process state of the audit log: the cap on denied rows and when retention last ran."""
@@ -265,6 +277,7 @@ def record(
     team_id: str | None = None,
     target: Target | None = None,
     outcome: Outcome | None = None,
+    key_details: KeyDetails | None = None,
 ) -> bool:
     """Write one audit row. Returns whether a row was written; never raises.
 
@@ -273,6 +286,8 @@ def record(
     """
     try:
         spec = spec_for(action)
+        if key_details is not None and action not in {Action.KEY_CREATE, Action.KEY_REVOKE}:
+            raise Refused("Only key actions carry key details.")
         outcome = spec.default if outcome is None else Outcome(outcome)
         if outcome not in spec.outcomes:
             raise Refused("That outcome is not allowed for the action.")
@@ -285,8 +300,8 @@ def record(
         ):
             return False
         ctx.db.execute(
-            "INSERT INTO audit_events (at, actor_kind, actor_id, team_id, action, target_type, target_id, outcome) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO audit_events (at, actor_kind, actor_id, team_id, action, target_type, target_id, outcome, "
+            "key_creator_user_id, key_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 now_iso(),
                 actor.kind.value,
@@ -296,6 +311,8 @@ def record(
                 target.kind.value if target is not None else None,
                 target.id if target is not None else None,
                 outcome.value,
+                key_details.creator_user_id if key_details is not None else None,
+                key_details.scope if key_details is not None else None,
             ),
         )
         return True
@@ -353,7 +370,8 @@ _ROW_OVERHEAD: Final = 96
 _EVENT_SIZE: Final = (
     f"({_ROW_OVERHEAD} + length(at) + length(actor_kind) + coalesce(length(actor_id), 0) + "
     "coalesce(length(team_id), 0) + length(action) + coalesce(length(target_type), 0) + "
-    "coalesce(length(target_id), 0) + length(outcome))"
+    "coalesce(length(target_id), 0) + length(outcome) + "
+    "coalesce(length(key_creator_user_id), 0) + coalesce(length(key_scope), 0))"
 )
 _COUNT_SIZE: Final = f"({_ROW_OVERHEAD} + length(team_id) + length(hour) + length(principal_kind) + 8)"
 

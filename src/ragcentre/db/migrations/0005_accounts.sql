@@ -88,7 +88,10 @@ CREATE TABLE audit_events (
   action TEXT NOT NULL,
   target_type TEXT,
   target_id TEXT,
-  outcome TEXT NOT NULL
+  outcome TEXT NOT NULL,
+  key_creator_user_id TEXT,
+  key_scope TEXT CHECK (key_scope IN ('read', 'full')),
+  CHECK ((key_creator_user_id IS NULL) = (key_scope IS NULL))
 );
 CREATE INDEX audit_events_team_at ON audit_events (team_id, at);
 CREATE INDEX audit_events_at ON audit_events (at);

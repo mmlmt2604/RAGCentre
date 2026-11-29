@@ -59,6 +59,8 @@ def test_an_owner_reads_their_teams_audit_and_only_that(audit_world: World) -> N
         "target_type",
         "target_id",
         "outcome",
+        "key_creator_user_id",
+        "key_scope",
     }
 
 

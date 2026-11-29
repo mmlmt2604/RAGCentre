@@ -883,6 +883,8 @@ class AuditEvent(ResponseModel):
     target_type: str | None
     target_id: str | None
     outcome: str
+    key_creator_user_id: str | None = None
+    key_scope: Literal["read", "full"] | None = None
 
 
 class QueryCount(ResponseModel):

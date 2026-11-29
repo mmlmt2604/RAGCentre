@@ -210,3 +210,41 @@ def test_creator_revocation_kills_keys_on_the_next_call(env: Env, action: str) -
     assert caller.get("/corpora").status_code == 401
     assert caller.get("/auth/whoami").json()["error"]["message"] == "This key is unknown or was revoked."
     assert key["id"] not in owner.get("/keys", team="a").text
+
+
+@pytest.mark.parametrize("action", ["self", "owner", "disable", "remove"])
+def test_key_audit_keeps_team_creator_and_scope_without_secrets(
+    env: Env, action: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    team = env.create_team("a")
+    owner = env.onboard("owner", team["id"], "owner")
+    member = env.onboard("member", team["id"], "editor")
+    creator = member.get("/auth/me").json()["id"]
+    with caplog.at_level("INFO"):
+        key = _mint(member, "a", "full")
+        if action in {"self", "owner"}:
+            caller = member if action == "self" else owner
+            assert caller.delete(f"/keys/{key['id']}").status_code == 204
+        elif action == "disable":
+            assert env.admin.patch(f"/users/{creator}", json={"status": "disabled"}).status_code == 200
+        else:
+            assert owner.delete(f"/teams/{team['id']}/members/member").status_code == 204
+        assert env.key(key["key"]).get("/corpora").status_code == 401
+    rows = env.ctx.db.all("SELECT * FROM audit_events WHERE target_id = ? ORDER BY id", (key["id"],))
+    assert [r["action"] for r in rows] == ["key.create", "key.revoke"]
+    for row in rows:
+        assert (row["team_id"], row["key_creator_user_id"], row["key_scope"]) == (team["id"], creator, "full")
+    serialized = env.admin.get(f"/teams/{team['id']}/audit").text
+    assert creator in serialized and '"key_scope":"full"' in serialized
+    assert key["key"] not in serialized + caplog.text + repr([dict(r) for r in rows])
+
+
+def test_api_enforces_expiry_maximum(env: Env) -> None:
+    team = env.create_team("a")
+    for expiry in (after(-1), after(365 * DAY + 1), "invalid", "2026-01-01T00:00:00"):
+        response = env.admin.post(
+            "/keys", team=team["id"], json={"name": "invalid", "scope": "read", "expires_at": expiry}
+        )
+        assert response.status_code == 422
+    key = _mint(env.admin, "a", expires_at=after(365 * DAY))
+    assert key["expires_at"] == after(365 * DAY)

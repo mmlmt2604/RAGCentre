@@ -14,7 +14,7 @@ from ragcentre import audit
 from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.api.principal import Principal
-from ragcentre.audit import Action, Actor, Target, TargetType
+from ragcentre.audit import Action, Actor, KeyDetails, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.errors import NotFound, ValidationFailed
 from ragcentre.models import api
@@ -54,7 +54,14 @@ def _team_id(ctx: AppContext, ref: str | None) -> str | None:
 
 def _record_revoked(ctx: AppContext, actor: Actor, revoked: list[dict[str, Any]] | None) -> None:
     for key in revoked or []:
-        audit.record(ctx, actor, Action.KEY_REVOKE, team_id=key["team_id"], target=Target(TargetType.KEY, key["id"]))
+        audit.record(
+            ctx,
+            actor,
+            Action.KEY_REVOKE,
+            team_id=key["team_id"],
+            target=Target(TargetType.KEY, key["id"]),
+            key_details=KeyDetails(key["created_by_user_id"], key["scope"]),
+        )
 
 
 @router.get("/users", response_model=api.Page[api.User])

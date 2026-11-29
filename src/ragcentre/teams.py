@@ -173,7 +173,10 @@ def revoke_keys_of_user(conn: sqlite3.Connection, user_id: str, team_id: str | N
     params: tuple[str, ...] = (user_id,)
     if team_id is not None:
         where, params = f"{where} AND team_id = ?", (user_id, team_id)
-    revoked = [dict(r) for r in conn.execute(f"SELECT id, team_id FROM api_keys WHERE {where}", params)]
+    revoked = [
+        dict(r)
+        for r in conn.execute(f"SELECT id, team_id, created_by_user_id, scope FROM api_keys WHERE {where}", params)
+    ]
     conn.execute(f"DELETE FROM api_keys WHERE {where}", params)
     return revoked
 

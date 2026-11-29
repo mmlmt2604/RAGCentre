@@ -11,7 +11,7 @@ from ragcentre.api import authz
 from ragcentre.api.capabilities import Capability
 from ragcentre.api.deps import get_ctx, get_principal, get_team, require_session
 from ragcentre.api.principal import Principal
-from ragcentre.audit import Action, Actor, Target, TargetType
+from ragcentre.audit import Action, Actor, KeyDetails, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.errors import NotFound
 from ragcentre.models import api
@@ -50,6 +50,7 @@ def create_key(
         Action.KEY_CREATE,
         team_id=team["id"],
         target=Target(TargetType.KEY, created["id"]),
+        key_details=KeyDetails(created["created_by_user_id"], created["scope"]),
     )
     return api.ApiKeyCreated(**created)
 
@@ -59,7 +60,15 @@ def delete_key(
     key_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
 ) -> Response:
     team_id = authz.require_key(ctx, principal, key_id)
-    if not ctx.accounts.revoke_key(key_id):
+    key = ctx.accounts.get_key(key_id)
+    if key is None or not ctx.accounts.revoke_key(key_id):
         raise NotFound(f"Key {key_id} was not found.")
-    audit.record(ctx, Actor.of(principal), Action.KEY_REVOKE, team_id=team_id, target=Target(TargetType.KEY, key_id))
+    audit.record(
+        ctx,
+        Actor.of(principal),
+        Action.KEY_REVOKE,
+        team_id=team_id,
+        target=Target(TargetType.KEY, key_id),
+        key_details=KeyDetails(key["created_by_user_id"], key["scope"]),
+    )
     return Response(status_code=204)

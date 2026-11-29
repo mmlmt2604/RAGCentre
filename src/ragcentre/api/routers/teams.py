@@ -12,7 +12,7 @@ from ragcentre.api.capabilities import Capability
 from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.api.principal import Principal
-from ragcentre.audit import Action, Actor, Target, TargetType
+from ragcentre.audit import Action, Actor, KeyDetails, Target, TargetType
 from ragcentre.context import AppContext
 from ragcentre.errors import Conflict, NotFound, RateLimited, ValidationFailed
 from ragcentre.models import api
@@ -176,5 +176,12 @@ def delete_member(
     actor = Actor.of(principal)
     audit.record(ctx, actor, Action.MEMBERSHIP_REMOVE, team_id=team_id, target=Target(TargetType.USER, user["id"]))
     for key in revoked:
-        audit.record(ctx, actor, Action.KEY_REVOKE, team_id=team_id, target=Target(TargetType.KEY, key["id"]))
+        audit.record(
+            ctx,
+            actor,
+            Action.KEY_REVOKE,
+            team_id=team_id,
+            target=Target(TargetType.KEY, key["id"]),
+            key_details=KeyDetails(key["created_by_user_id"], key["scope"]),
+        )
     return Response(status_code=204)
