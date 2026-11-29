@@ -11,6 +11,7 @@ transactional, database-backed logic.
 from __future__ import annotations
 
 import secrets
+import sqlite3
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
 from ragcentre import timeutil
@@ -21,9 +22,9 @@ from ragcentre.accounts.passwords import (
     validate_username,
     verify_password,
 )
-from ragcentre.errors import Conflict, InvalidCredentials, NotFound, ValidationFailed
+from ragcentre.errors import Conflict, InvalidCredentials, NotFound, SetupLinkExpired, ValidationFailed
 from ragcentre.hashing import new_id, sha256_text
-from ragcentre.teams import clean_name, ensure_team, slugify
+from ragcentre.teams import ROLES, clean_name, ensure_team, find_team, revoke_keys_of_user, slugify
 from ragcentre.timeutil import after, iso, now_iso
 
 if TYPE_CHECKING:
@@ -53,6 +54,7 @@ class AccountIdentity(TypedDict):
     auth_version: int
 
 
+_BAD_LINK = "This setup link is not valid. Ask an administrator for a new one."
 _dummy_hash: str | None = None
 
 
@@ -183,6 +185,269 @@ class Accounts:
             )
             conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
 
+    # ---- more users and their setup links ---------------------------------------------------------
+
+    def create_user(
+        self,
+        username: str,
+        display_name: str,
+        *,
+        team_id: str | None = None,
+        role: str | None = None,
+        is_platform_admin: bool = False,
+        created_by: str | None = None,
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        """Create a user with no password and the one-time setup link that lets them choose one.
+
+        Returns the user and the link (``token`` is shown only here, ``expires_at``). The caller has already
+        decided that this actor may create users: only platform administrators may, and only they may make
+        another one. A team and role go together, and an administrator holds no memberships.
+        """
+        username = validate_username(username)
+        if (team_id is None) != (role is None):
+            raise ValidationFailed("Give both a team and a role, or neither.")
+        if role is not None and role not in ROLES:
+            raise ValidationFailed("A role is 'viewer', 'editor' or 'owner'.")
+        if is_platform_admin and team_id is not None:
+            raise ValidationFailed("A platform administrator reaches every team and holds no membership.")
+        user_id = new_id()
+        now = now_iso()
+        with self.ctx.db.write() as conn:
+            if team_id is not None and conn.execute("SELECT 1 FROM teams WHERE id = ?", (team_id,)).fetchone() is None:
+                raise NotFound(f"Team {team_id} was not found.")
+            try:
+                conn.execute(
+                    "INSERT INTO users (id, username, display_name, status, is_platform_admin, auth_version, "
+                    "created_at, updated_at) VALUES (?, ?, ?, 'active', ?, 0, ?, ?)",
+                    (user_id, username, display_name.strip(), int(is_platform_admin), now, now),
+                )
+            except sqlite3.IntegrityError:
+                raise Conflict("That username is taken.") from None
+            link = self._issue_setup_link(conn, user_id, team_id, role, created_by)
+        user = self.user(user_id)
+        assert user is not None
+        return user, link
+
+    def _issue_setup_link(
+        self, conn: sqlite3.Connection, user_id: str, team_id: str | None, role: str | None, created_by: str | None
+    ) -> dict[str, str]:
+        """Replace the user's unused links with one new link. The token is returned once and never stored."""
+        token = secrets.token_urlsafe(32)
+        now = now_iso()
+        expires_at = after(self.ctx.settings.setup_link_hours * 3600)
+        conn.execute("DELETE FROM user_setup_links WHERE user_id = ? AND used_at IS NULL", (user_id,))
+        conn.execute(
+            "INSERT INTO user_setup_links (id, user_id, token_hash, team_id, role, expires_at, created_by, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (new_id(), user_id, sha256_text(token), team_id, role, expires_at, created_by, now),
+        )
+        return {"token": token, "expires_at": expires_at}
+
+    def reissue_setup_link(
+        self,
+        user_id: str,
+        *,
+        team_id: str | None = None,
+        role: str | None = None,
+        created_by: str | None = None,
+    ) -> dict[str, str]:
+        """A new setup link for an existing user, replacing the unused one. Without a team and role the new link
+        carries the grant of the one it replaces. Redeeming it sets the user's password, so it also resets one."""
+        if (team_id is None) != (role is None):
+            raise ValidationFailed("Give both a team and a role, or neither.")
+        if role is not None and role not in ROLES:
+            raise ValidationFailed("A role is 'viewer', 'editor' or 'owner'.")
+        with self.ctx.db.write() as conn:
+            user = conn.execute("SELECT status, is_platform_admin FROM users WHERE id = ?", (user_id,)).fetchone()
+            if user is None:
+                raise NotFound(f"User {user_id} was not found.")
+            if user["status"] != "active":
+                raise Conflict("This account is disabled. Enable it before issuing a setup link.")
+            if team_id is not None:
+                if user["is_platform_admin"]:
+                    raise ValidationFailed("A platform administrator reaches every team and holds no membership.")
+                if conn.execute("SELECT 1 FROM teams WHERE id = ?", (team_id,)).fetchone() is None:
+                    raise NotFound(f"Team {team_id} was not found.")
+            else:
+                carried = conn.execute(
+                    "SELECT team_id, role FROM user_setup_links WHERE user_id = ? AND used_at IS NULL", (user_id,)
+                ).fetchone()
+                if carried is not None:
+                    team_id, role = carried["team_id"], carried["role"]
+            return self._issue_setup_link(conn, user_id, team_id, role, created_by)
+
+    def setup_link_info(self, token: str) -> dict[str, Any]:
+        """What the setup page shows for a usable link: the username and the team and role it grants.
+
+        An expired link is told so (``SetupLinkExpired``): whoever holds the token already knew it existed. Every
+        other link that cannot be used (unknown, used, replaced, or for a disabled user) is the same ``NotFound``.
+        """
+        row = self.ctx.db.one(
+            "SELECT l.expires_at, l.used_at, l.role, u.username, u.status, t.name AS team_name "
+            "FROM user_setup_links l JOIN users u ON u.id = l.user_id LEFT JOIN teams t ON t.id = l.team_id "
+            "WHERE l.token_hash = ?",
+            (sha256_text(token),),
+        )
+        if row is None or row["used_at"] is not None or row["status"] != "active":
+            raise NotFound(_BAD_LINK)
+        if row["expires_at"] <= now_iso():
+            raise SetupLinkExpired("This setup link has expired. Ask an administrator for a new one.")
+        return {"username": row["username"], "team_name": row["team_name"], "role": row["role"]}
+
+    def setup_link_user(self, token: str) -> str | None:
+        """The user a link was issued for, whatever its state (for the audit row of a failed attempt)."""
+        user_id = self.ctx.db.scalar("SELECT user_id FROM user_setup_links WHERE token_hash = ?", (sha256_text(token),))
+        return None if user_id is None else str(user_id)
+
+    def redeem_setup_link(self, token: str, password: str) -> tuple[AccountIdentity, str, str, dict[str, str] | None]:
+        """Use a setup link: set the user's password, grant the team and role it carries, and sign them in.
+
+        Everything happens in one transaction that starts by consuming the link with a single conditional
+        ``UPDATE`` whose row count decides: of two concurrent redemptions exactly one sees one row. A failed
+        step (a weak password is rejected before this, a refused session after it) rolls the use back too.
+        Returns the user, the new session's token and CSRF secret, and the grant (team id and role) or ``None``.
+        """
+        validate_password(password)
+        self.setup_link_info(token)  # cheap refusal before spending Argon2 time; the UPDATE below decides
+        password_hash = hash_password(password)
+        token_hash = sha256_text(token)
+        now = now_iso()
+        with self.ctx.db.write() as conn:
+            used = conn.execute(
+                "UPDATE user_setup_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? "
+                "AND EXISTS (SELECT 1 FROM users u WHERE u.id = user_id AND u.status = 'active')",
+                (now, token_hash, now),
+            ).rowcount
+            if used != 1:
+                raise NotFound(_BAD_LINK)
+            link = conn.execute(
+                "SELECT user_id, team_id, role FROM user_setup_links WHERE token_hash = ?", (token_hash,)
+            ).fetchone()
+            user_id = link["user_id"]
+            conn.execute(
+                "INSERT INTO local_credentials (user_id, password_hash, password_changed_at) VALUES (?, ?, ?) "
+                "ON CONFLICT (user_id) DO UPDATE SET password_hash = excluded.password_hash, "
+                "password_changed_at = excluded.password_changed_at",
+                (user_id, password_hash, now),
+            )
+            # A new credential ends every session the user had (a reissued link doubles as a password reset).
+            conn.execute(
+                "UPDATE users SET auth_version = auth_version + 1, updated_at = ? WHERE id = ?", (now, user_id)
+            )
+            conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+            grant: dict[str, str] | None = None
+            if link["team_id"] is not None:
+                grant = {"team_id": link["team_id"], "role": link["role"]}
+                have = conn.execute(
+                    "SELECT role FROM team_memberships WHERE team_id = ? AND user_id = ? AND source = 'local'",
+                    (link["team_id"], user_id),
+                ).fetchone()
+                if have is None:
+                    conn.execute(
+                        "INSERT INTO team_memberships (team_id, user_id, role, source, created_at) "
+                        "VALUES (?, ?, ?, 'local', ?)",
+                        (link["team_id"], user_id, link["role"], now),
+                    )
+                elif ROLES.index(link["role"]) > ROLES.index(have["role"]):  # a link never demotes
+                    conn.execute(
+                        "UPDATE team_memberships SET role = ? WHERE team_id = ? AND user_id = ? AND source = 'local'",
+                        (link["role"], link["team_id"], user_id),
+                    )
+            user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            session_token, csrf = self.create_session(user_id, expected_auth_version=user["auth_version"])
+        identity: AccountIdentity = {
+            "id": user["id"],
+            "username": user["username"],
+            "display_name": user["display_name"],
+            "is_platform_admin": bool(user["is_platform_admin"]),
+            "auth_version": user["auth_version"],
+        }
+        return identity, session_token, csrf, grant
+
+    def list_users(self, user_id: str | None = None) -> list[dict[str, Any]]:
+        """Every user (or just ``user_id``) with their memberships (empty for an administrator) and whether a
+        setup link is waiting."""
+        where, params = ("WHERE id = ?", (user_id,)) if user_id is not None else ("", ())
+        users = [dict(r) for r in self.ctx.db.all(f"SELECT * FROM users {where} ORDER BY created_at, username", params)]
+        members: dict[str, list[dict[str, Any]]] = {}
+        for row in self.ctx.db.all(
+            "SELECT m.user_id, m.team_id, m.role, t.slug, t.name FROM team_memberships m "
+            "JOIN teams t ON t.id = m.team_id ORDER BY t.created_at, t.slug"
+        ):
+            members.setdefault(row["user_id"], []).append(
+                {"team_id": row["team_id"], "team_slug": row["slug"], "team_name": row["name"], "role": row["role"]}
+            )
+        pending = {
+            r["user_id"]
+            for r in self.ctx.db.all(
+                "SELECT user_id FROM user_setup_links WHERE used_at IS NULL AND expires_at > ?", (now_iso(),)
+            )
+        }
+        for user in users:
+            user["memberships"] = members.get(user["id"], [])
+            user["setup_pending"] = user["id"] in pending
+        return users
+
+    def user_by_name(self, username: str) -> dict[str, Any] | None:
+        row = self.ctx.db.one("SELECT * FROM users WHERE username = ?", (normalize_username(username),))
+        return dict(row) if row is not None else None
+
+    def update_user(self, user_id: str, *, display_name: str | None = None) -> dict[str, Any]:
+        with self.ctx.db.write() as conn:
+            if display_name is not None:
+                changed = conn.execute(
+                    "UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?",
+                    (display_name.strip(), now_iso(), user_id),
+                ).rowcount
+            else:
+                changed = conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is not None
+        if not changed:
+            raise NotFound(f"User {user_id} was not found.")
+        user = self.user(user_id)
+        assert user is not None
+        return user
+
+    def set_user_status(self, user_id: str, status: str) -> tuple[dict[str, Any], list[dict[str, Any]] | None]:
+        """Disable or re-enable a user. Returns the user and the API keys revoked, or ``None`` when nothing changed.
+
+        Disabling is one transaction: the user's ``auth_version`` moves on, every session is deleted and every key
+        they created is revoked, so access ends on their next call. Enabling brings back neither. The last active
+        platform administrator cannot be disabled.
+        """
+        if status not in ("active", "disabled"):
+            raise ValidationFailed("A user's status is 'active' or 'disabled'.")
+        now = now_iso()
+        revoked: list[dict[str, Any]] | None = None
+        with self.ctx.db.write() as conn:
+            user = conn.execute("SELECT status, is_platform_admin FROM users WHERE id = ?", (user_id,)).fetchone()
+            if user is None:
+                raise NotFound(f"User {user_id} was not found.")
+            if user["status"] != status:
+                if status == "disabled":
+                    others = conn.execute(
+                        "SELECT COUNT(*) FROM users WHERE is_platform_admin = 1 AND status = 'active' AND id != ?",
+                        (user_id,),
+                    ).fetchone()[0]
+                    if user["is_platform_admin"] and others == 0:
+                        raise Conflict("The last active platform administrator cannot be disabled.")
+                    conn.execute(
+                        "UPDATE users SET status = 'disabled', auth_version = auth_version + 1, updated_at = ? "
+                        "WHERE id = ?",
+                        (now, user_id),
+                    )
+                    conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+                    revoked = revoke_keys_of_user(conn, user_id)
+                else:
+                    conn.execute("UPDATE users SET status = 'active', updated_at = ? WHERE id = ?", (now, user_id))
+                    revoked = []
+        result = self.user(user_id)
+        assert result is not None
+        return result, revoked
+
+    def team_ref(self, ref: str) -> dict[str, Any] | None:
+        """A team by id or slug."""
+        return find_team(self.ctx.db, ref)
+
     # ---- sessions ------------------------------------------------------------------------------
 
     def create_session(self, user_id: str, *, expected_auth_version: int) -> tuple[str, str]:
@@ -298,7 +563,11 @@ class Accounts:
             return cur.rowcount > 0
 
     def key_for(self, secret: str) -> dict[str, Any] | None:
-        row = self.ctx.db.one("SELECT id, scope, team_id FROM api_keys WHERE token_hash = ?", (sha256_text(secret),))
+        row = self.ctx.db.one(
+            "SELECT k.id, k.scope, k.team_id FROM api_keys k LEFT JOIN users u ON u.id = k.created_by_user_id "
+            "WHERE k.token_hash = ? AND (u.id IS NULL OR u.status = 'active')",
+            (sha256_text(secret),),
+        )
         if row is None:
             return None
         self._touch_key(row["id"])

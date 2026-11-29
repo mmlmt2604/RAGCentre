@@ -144,3 +144,129 @@ def memberships_of(db: Database, user_id: str) -> dict[str, dict[str, Any]]:
                 "role": role,
             }
     return result
+
+
+# ---- members ------------------------------------------------------------------------------------
+
+
+def active_owner_count(conn: sqlite3.Connection, team_id: str) -> int:
+    """Distinct active users who hold the owner role in a team, through any source."""
+    row = conn.execute(
+        "SELECT COUNT(DISTINCT m.user_id) FROM team_memberships m JOIN users u ON u.id = m.user_id "
+        "WHERE m.team_id = ? AND m.role = 'owner' AND u.status = 'active'",
+        (team_id,),
+    ).fetchone()
+    return int(row[0])
+
+
+def _keep_an_owner(conn: sqlite3.Connection, team_id: str, owners_before: int) -> None:
+    """Refuse a change that would leave a team that had an owner with none. Called inside the writer's
+    transaction after the change: raising rolls it back, and the count is the one this transaction sees, so two
+    requests cannot each remove a different owner."""
+    if owners_before > 0 and active_owner_count(conn, team_id) == 0:
+        raise Conflict("A team needs at least one owner. Make someone else an owner first.")
+
+
+def revoke_keys_of_user(conn: sqlite3.Connection, user_id: str, team_id: str | None = None) -> list[dict[str, Any]]:
+    """Delete the API keys a user created (in one team when given). Returns what was revoked (id, team)."""
+    where = "created_by_user_id = ?"
+    params: tuple[str, ...] = (user_id,)
+    if team_id is not None:
+        where, params = f"{where} AND team_id = ?", (user_id, team_id)
+    revoked = [dict(r) for r in conn.execute(f"SELECT id, team_id FROM api_keys WHERE {where}", params)]
+    conn.execute(f"DELETE FROM api_keys WHERE {where}", params)
+    return revoked
+
+
+def set_member_role(db: Database, team_id: str, user_id: str, role: str) -> str:
+    """Give a user a local role in a team: ``added``, ``changed`` or ``unchanged``. Demoting the last owner is
+    refused (``Conflict``), decided inside one ``BEGIN IMMEDIATE`` transaction."""
+    if role not in ROLES:
+        raise ValidationFailed("A role is 'viewer', 'editor' or 'owner'.")
+    with db.write() as conn:
+        owners_before = active_owner_count(conn, team_id)
+        row = conn.execute(
+            "SELECT role FROM team_memberships WHERE team_id = ? AND user_id = ? AND source = 'local'",
+            (team_id, user_id),
+        ).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT INTO team_memberships (team_id, user_id, role, source, created_at) "
+                "VALUES (?, ?, ?, 'local', ?)",
+                (team_id, user_id, role, now_iso()),
+            )
+            change = "added"
+        elif row["role"] == role:
+            return "unchanged"
+        else:
+            conn.execute(
+                "UPDATE team_memberships SET role = ? WHERE team_id = ? AND user_id = ? AND source = 'local'",
+                (role, team_id, user_id),
+            )
+            change = "changed"
+        _keep_an_owner(conn, team_id, owners_before)
+    return change
+
+
+def remove_member(db: Database, team_id: str, user_id: str) -> list[dict[str, Any]]:
+    """Remove a user's local membership. A user left with no membership in the team also loses the API keys they
+    made for it, in the same transaction; those are returned. ``NotFound`` when there is no local membership;
+    removing the last owner is refused (``Conflict``)."""
+    with db.write() as conn:
+        owners_before = active_owner_count(conn, team_id)
+        removed = conn.execute(
+            "DELETE FROM team_memberships WHERE team_id = ? AND user_id = ? AND source = 'local'", (team_id, user_id)
+        ).rowcount
+        if removed == 0:
+            raise NotFound("That user is not a member of this team.")
+        _keep_an_owner(conn, team_id, owners_before)
+        still = conn.execute(
+            "SELECT 1 FROM team_memberships WHERE team_id = ? AND user_id = ?", (team_id, user_id)
+        ).fetchone()
+        return [] if still is not None else revoke_keys_of_user(conn, user_id, team_id)
+
+
+def list_members(db: Database, team_id: str) -> list[dict[str, Any]]:
+    """A team's members, one row per user with the effective role and every source it comes from."""
+    rows = db.all(
+        "SELECT m.user_id, m.role, m.source, m.created_at, u.username, u.display_name, u.status "
+        "FROM team_memberships m JOIN users u ON u.id = m.user_id WHERE m.team_id = ? ORDER BY u.username, m.source",
+        (team_id,),
+    )
+    members: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        member = members.setdefault(
+            row["user_id"],
+            {
+                "username": row["username"],
+                "display_name": row["display_name"],
+                "status": row["status"],
+                "roles": [],
+                "sources": [],
+                "since": row["created_at"],
+            },
+        )
+        member["roles"].append(row["role"])
+        member["sources"].append(row["source"])
+        member["since"] = min(member["since"], row["created_at"])
+    return [
+        {**{k: v for k, v in m.items() if k != "roles"}, "role": highest_role(m["roles"])} for m in members.values()
+    ]
+
+
+def _like(text: str) -> str:
+    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def member_candidates(db: Database, team_id: str, query: str, limit: int = 20) -> list[dict[str, str]]:
+    """Active, non-administrator users who are not in the team yet and whose username or display name contains
+    ``query``. Only the two names are returned."""
+    pattern = _like(query.strip().lower())
+    rows = db.all(
+        "SELECT u.username, u.display_name FROM users u WHERE u.status = 'active' AND u.is_platform_admin = 0 "
+        "AND (lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\') "
+        "AND NOT EXISTS (SELECT 1 FROM team_memberships m WHERE m.team_id = ? AND m.user_id = u.id) "
+        "ORDER BY u.username LIMIT ?",
+        (pattern, pattern, team_id, limit),
+    )
+    return [{"username": r["username"], "display_name": r["display_name"]} for r in rows]

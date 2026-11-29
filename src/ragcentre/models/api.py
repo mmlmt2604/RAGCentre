@@ -927,6 +927,81 @@ class Me(ResponseModel):
     memberships: list[Membership] = Field(default_factory=list)
 
 
+class User(ResponseModel):
+    id: str
+    username: str
+    display_name: str
+    status: Literal["active", "disabled"]
+    is_platform_admin: bool
+    created_at: str
+    # Empty for a platform administrator and for a user not yet added to a team.
+    memberships: list[Membership]
+    # An unused, unexpired setup link exists: the person has not chosen a password yet.
+    setup_pending: bool
+
+
+class UserCreate(RequestModel):
+    username: str
+    display_name: str = ""
+    # Both or neither: the team the user joins and the role they join with when they redeem the link.
+    team_id: str | None = None
+    role: TeamRole | None = None
+    is_platform_admin: bool = False
+
+
+class UserPatch(RequestModel):
+    display_name: str | None = None
+    status: Literal["active", "disabled"] | None = None
+
+
+class SetupLinkIssue(RequestModel):
+    # Both or neither. Left out, the new link carries the grant of the unused link it replaces.
+    team_id: str | None = None
+    role: TeamRole | None = None
+
+
+class SetupLink(ResponseModel):
+    """A setup link's token. It is shown once, here, and stored only as a hash."""
+
+    token: str
+    expires_at: str
+
+
+class UserCreated(ResponseModel):
+    user: User
+    setup_link: SetupLink
+
+
+class SetupLinkInfo(ResponseModel):
+    """All the link page may know: who is signing up and what they are joining."""
+
+    username: str
+    team_name: str | None
+    role: TeamRole | None
+
+
+class SetupLinkRedeem(RequestModel):
+    password: str
+
+
+class Member(ResponseModel):
+    username: str
+    display_name: str
+    role: TeamRole
+    sources: list[Literal["local", "idp"]]
+    status: Literal["active", "disabled"]
+    since: str
+
+
+class MemberPut(RequestModel):
+    role: TeamRole
+
+
+class MemberCandidate(ResponseModel):
+    username: str
+    display_name: str
+
+
 class SetupRequest(RequestModel):
     username: str
     display_name: str = ""

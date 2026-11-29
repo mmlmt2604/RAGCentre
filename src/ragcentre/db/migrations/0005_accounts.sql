@@ -32,6 +32,23 @@ CREATE TABLE user_sessions (
 CREATE INDEX user_sessions_user ON user_sessions (user_id);
 CREATE INDEX user_sessions_expires ON user_sessions (expires_at);
 
+-- One-time links that let a person choose their password: how a new user gets in, and how an administrator
+-- resets one. Only the SHA-256 of the token is stored; the token itself is shown once, when it is issued. A link
+-- may carry a team and role to grant when it is redeemed. Issuing a new link removes the user's unused ones.
+CREATE TABLE user_setup_links (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  team_id TEXT REFERENCES teams(id),
+  role TEXT CHECK (role IN ('viewer', 'editor', 'owner')),
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,  -- NULL: issued by the operator on the command line
+  created_at TEXT NOT NULL,
+  CHECK ((team_id IS NULL) = (role IS NULL))
+);
+CREATE INDEX user_setup_links_user ON user_setup_links (user_id);
+
 CREATE TABLE api_keys (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
