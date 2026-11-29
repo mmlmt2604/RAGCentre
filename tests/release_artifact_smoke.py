@@ -111,7 +111,9 @@ def main() -> None:
                 assert process.poll() is None, "Installed server exited during startup"
                 assert request("GET", "/")[0] == 200
                 password = secrets.token_urlsafe(24)
-                status, data = request("POST", "/v1/auth/setup", {"username": "artifact-user", "password": password})
+                status, data = request(
+                    "POST", "/v1/auth/setup", {"username": "artifact-user", "password": password, "team_name": "main"}
+                )
                 assert status == 201
                 csrf = json.loads(data)["csrf"]
                 assert request("GET", "/v1/auth/me")[0] == 200

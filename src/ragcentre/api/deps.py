@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, Request
+from typing import Any
 
+from fastapi import Depends, Header, Request
+
+from ragcentre.api.authz import TEAM_HEADER, resolve_team
 from ragcentre.api.principal import ANONYMOUS, Principal
 from ragcentre.context import AppContext
 from ragcentre.errors import Unauthorized
@@ -30,3 +33,23 @@ def require_session(principal: Principal = Depends(get_principal)) -> Principal:
     if principal.kind != "session":
         raise Unauthorized("Sign in to use this endpoint.")
     return principal
+
+
+def get_team(
+    selector: str | None = Header(default=None, alias=TEAM_HEADER, description="Team id or slug"),
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """The team a collection route acts for."""
+    team = resolve_team(ctx, principal, selector)
+    assert team is not None
+    return team
+
+
+def get_team_or_none(
+    selector: str | None = Header(default=None, alias=TEAM_HEADER, description="Team id or slug"),
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any] | None:
+    """Like :func:`get_team`, for reads: no team at all yields ``None`` instead of an error."""
+    return resolve_team(ctx, principal, selector, allow_none=True)

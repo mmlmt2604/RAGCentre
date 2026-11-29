@@ -608,7 +608,7 @@ def test_api(world: World) -> None:
 
 def test_api_needs_a_credential(tmp_path: Path) -> None:
     world = World(tmp_path)
-    world.ctx.accounts.create_account("ocr-user", "", "correct-horse-battery-staple")
+    world.ctx.accounts.create_account("ocr-user", "", "correct-horse-battery-staple", team_name="main")
     with TestClient(create_app(world.ctx)) as client:
         assert client.get("/v1/ocr-services").status_code == 401
         assert client.post("/v1/ocr-services/scan").status_code == 401

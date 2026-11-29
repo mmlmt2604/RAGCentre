@@ -22,6 +22,7 @@ from ragcentre.accounts.passwords import (
 )
 from ragcentre.errors import Conflict, InvalidCredentials, NotFound, ValidationFailed
 from ragcentre.hashing import new_id, sha256_text
+from ragcentre.teams import clean_name, ensure_team, slugify
 from ragcentre.timeutil import after, now_iso
 
 if TYPE_CHECKING:
@@ -67,11 +68,17 @@ class Accounts:
         row = self.ctx.db.one("SELECT * FROM users ORDER BY rowid LIMIT 1")
         return dict(row) if row is not None else None
 
-    def create_account(self, username: str, display_name: str, password: str) -> AccountIdentity:
+    def create_account(
+        self, username: str, display_name: str, password: str, *, team_name: str | None = None
+    ) -> AccountIdentity:
         """Create the single account and its credential, transactionally. Raises ``Conflict`` if an
-        account already exists (there is no second account in this slice)."""
+        account already exists (there is no second account in this slice). With ``team_name`` the
+        first team is created in the same transaction; a team whose slug already exists is reused."""
         username = validate_username(username)
         validate_password(password)
+        if team_name is not None:
+            clean_name(team_name)
+            slugify(team_name)
         password_hash = hash_password(password)
         user_id = new_id()
         now = now_iso()
@@ -87,6 +94,8 @@ class Accounts:
                 "INSERT INTO local_credentials (user_id, password_hash, password_changed_at) VALUES (?, ?, ?)",
                 (user_id, password_hash, now),
             )
+            if team_name is not None:
+                ensure_team(conn, team_name)
         return {
             "id": user_id,
             "username": username,

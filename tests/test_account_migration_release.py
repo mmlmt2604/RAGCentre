@@ -13,6 +13,7 @@ from ragcentre.context import open_context
 from ragcentre.db import migrate as migration
 from ragcentre.db.connection import Database
 from ragcentre.settings import Settings
+from ragcentre.teams import create_team
 
 
 def version_four(path: Path) -> Database:
@@ -28,9 +29,16 @@ def version_four(path: Path) -> Database:
 def test_upgrade_preserves_existing_rows_and_is_idempotent(tmp_path: Path) -> None:
     db = version_four(tmp_path / "upgrade.db")
     try:
+        team_id = create_team(db, "main")["id"]
         db.execute(
-            "INSERT INTO corpora (id, name, metadata_schema, created_at) VALUES (?, ?, ?, ?)",
-            ("pre-auth-corpus", "Existing corpus", '{"fields":{"language":{"type":"str"}}}', "2026-11-26T00:00:00Z"),
+            "INSERT INTO corpora (id, team_id, name, metadata_schema, created_at) VALUES (?, ?, ?, ?, ?)",
+            (
+                "pre-auth-corpus",
+                team_id,
+                "Existing corpus",
+                '{"fields":{"language":{"type":"str"}}}',
+                "2026-11-26T00:00:00Z",
+            ),
         )
         original_corpus = tuple(db.one("SELECT * FROM corpora WHERE id = 'pre-auth-corpus'"))
         before = {
@@ -124,7 +132,7 @@ def test_backup_restore_preserves_account_keys_and_sessions(tmp_path: Path) -> N
     backup = tmp_path / "backup.db"
     password = "release-backup-password"
     try:
-        user = source.accounts.create_account("restore-user", "Restore User", password)
+        user = source.accounts.create_account("restore-user", "Restore User", password, team_name="main")
         token, csrf = source.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
         key = source.accounts.create_key("restore-key", "read")
         with source.db.connection() as conn, sqlite3.connect(backup) as target:

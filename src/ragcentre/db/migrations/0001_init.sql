@@ -1,15 +1,31 @@
 -- RAGCentre schema version 1 (IMPLEMENTATION_PLAN.md section 11).
 -- Applied by ragcentre.db.migrate; the version is stored in PRAGMA user_version.
 
+CREATE TABLE teams (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,              -- ^[a-z][a-z0-9-]{0,62}$
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
+  external_group TEXT,                    -- IdP group that maps to this team
+  external_default_role TEXT CHECK (external_default_role IN ('viewer','editor','owner')),
+  external_allow_owner INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE providers (
   id TEXT PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE,              -- ^[a-z][a-z0-9-]{0,62}$
+  name TEXT NOT NULL,                     -- ^[a-z][a-z0-9-]{0,62}$; unique per owner, see the indexes below
+  team_id TEXT REFERENCES teams(id),      -- NULL: owned by the platform (built-in or admin-published)
+  shared INTEGER NOT NULL DEFAULT 0,      -- 1: platform-published, usable only where a team is granted access
   kind TEXT NOT NULL,
   type TEXT NOT NULL,
   config TEXT NOT NULL,                   -- JSON, no secrets
   fingerprint TEXT NOT NULL,
-  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE (team_id, name)                  -- team-owned names; NULL team_ids never collide here
 );
+CREATE UNIQUE INDEX providers_platform_name ON providers (name) WHERE team_id IS NULL;
+CREATE INDEX providers_team ON providers (team_id);
 
 CREATE TABLE provider_secrets (
   provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
@@ -21,11 +37,14 @@ CREATE TABLE provider_secrets (
 
 CREATE TABLE corpora (
   id TEXT PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE,
+  team_id TEXT NOT NULL REFERENCES teams(id),
+  name TEXT NOT NULL,
   metadata_schema TEXT NOT NULL,          -- JSON
   active_pipeline_id TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  UNIQUE (team_id, name)
 );
+CREATE INDEX corpora_team ON corpora (team_id);
 
 CREATE TABLE documents (
   id TEXT PRIMARY KEY,

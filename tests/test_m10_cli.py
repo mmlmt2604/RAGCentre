@@ -20,6 +20,7 @@ from ragcentre.api.app import create_app
 from ragcentre.cli import app
 from ragcentre.context import open_context
 from ragcentre.settings import Settings
+from ragcentre.teams import create_team
 from ragcentre.testing.fakes import LLM_URL, FakeServices
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,6 +38,7 @@ def server(tmp_path: Path, fakes: FakeServices) -> Iterator[str]:
     """A real uvicorn server with workers, on a free port, with a fresh data directory."""
     settings = Settings(data_dir=tmp_path / "data", workers=2, idle_sleep_seconds=0.05, max_idle_sleep_seconds=0.1)
     ctx = open_context(settings, http_client_factory=fakes.client_factory)
+    create_team(ctx.db, "main")
     ctx.start_workers(settings.workers)
     port = _free_port()
     srv = uvicorn.Server(uvicorn.Config(create_app(ctx), host="127.0.0.1", port=port, log_level="warning"))

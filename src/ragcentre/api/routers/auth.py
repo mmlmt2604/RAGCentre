@@ -107,7 +107,7 @@ def setup(
         raise SetupUnavailable("An account already exists; sign in instead.")
     if not _setup_allowed(ctx):
         raise SetupUnavailable("First-run setup is unavailable on this bind; run 'ragcentre account init' locally.")
-    user = ctx.accounts.create_account(body.username, body.display_name, body.password)
+    user = ctx.accounts.create_account(body.username, body.display_name, body.password, team_name=body.team_name)
     token, csrf = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
     _set_session_cookie(response, request, token)
     return api.AuthSession(csrf=csrf, user=_me(user))

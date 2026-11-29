@@ -29,7 +29,9 @@ def clear_limiter() -> Iterator[None]:
 
 
 def setup(client: TestClient) -> str:
-    response = client.post("/v1/auth/setup", json={"username": "release-user", "password": PASSWORD})
+    response = client.post(
+        "/v1/auth/setup", json={"team_name": "main", "username": "release-user", "password": PASSWORD}
+    )
     assert response.status_code == 201
     return str(response.json()["csrf"])
 
@@ -149,7 +151,9 @@ def test_logout_only_revokes_current_session(client: TestClient, ctx: AppContext
 
 @pytest.mark.parametrize("field", ["is_platform_admin", "auth_version", "team_id", "scope"])
 def test_setup_rejects_privilege_fields(client: TestClient, ctx: AppContext, field: str) -> None:
-    response = client.post("/v1/auth/setup", json={"username": "release-user", "password": PASSWORD, field: "full"})
+    response = client.post(
+        "/v1/auth/setup", json={"team_name": "main", "username": "release-user", "password": PASSWORD, field: "full"}
+    )
     assert response.status_code == 422
     assert not ctx.accounts.has_accounts()
 

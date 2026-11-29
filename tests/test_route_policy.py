@@ -133,7 +133,7 @@ def test_public_routes_outside_v1_are_the_built_ui_reads() -> None:
 def ctx_with_account(tmp_path: Path) -> Iterator[tuple[AppContext, dict[str, str]]]:
     ctx = open_context(Settings(data_dir=tmp_path, workers=0, discovery_urls="off"))
     try:
-        user = ctx.accounts.create_account("ws-policy", "", "ws-policy-password")
+        user = ctx.accounts.create_account("ws-policy", "", "ws-policy-password", team_name="main")
         session, _ = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
         yield (
             ctx,

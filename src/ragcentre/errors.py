@@ -39,6 +39,8 @@ class ErrorCode(StrEnum):
     INVALID_CREDENTIALS = "invalid_credentials"
     SESSION_EXPIRED = "session_expired"
     CSRF_INVALID = "csrf_invalid"
+    TEAM_REQUIRED = "team_required"
+    TEAM_CONFLICT = "team_conflict"
 
 
 class RagError(Exception):
@@ -158,6 +160,20 @@ class ReadOnlyToken(RagError):
 class CsrfInvalid(RagError):
     code = ErrorCode.CSRF_INVALID
     status = 403
+
+
+class TeamRequired(RagError):
+    """A collection route needs to know which team it acts for."""
+
+    code = ErrorCode.TEAM_REQUIRED
+    status = 400
+
+
+class TeamConflict(RagError):
+    """The request names two different teams."""
+
+    code = ErrorCode.TEAM_CONFLICT
+    status = 400
 
 
 class GuardError(RagError):

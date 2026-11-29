@@ -29,7 +29,9 @@ def _corpus(ctx: AppContext, name: str = "corpus") -> str:
 
     cid = new_id()
     ctx.db.execute(
-        "INSERT INTO corpora (id, name, metadata_schema, created_at) VALUES (?, ?, '{}', ?)", (cid, name, now_iso())
+        "INSERT INTO corpora (id, team_id, name, metadata_schema, created_at) "
+        "VALUES (?, (SELECT id FROM teams ORDER BY created_at LIMIT 1), ?, '{}', ?)",
+        (cid, name, now_iso()),
     )
     return cid
 

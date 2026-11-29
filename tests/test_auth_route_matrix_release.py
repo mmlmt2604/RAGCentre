@@ -59,6 +59,10 @@ FULL_ONLY = {
     ("POST", "/v1/providers/{provider_id}/test"),
     ("PUT", "/v1/providers/{provider_id}/secrets/{key}"),
     ("DELETE", "/v1/providers/{provider_id}/secrets/{key}"),
+    ("GET", "/v1/teams"),
+    ("POST", "/v1/teams"),
+    ("GET", "/v1/teams/{team_id}"),
+    ("PATCH", "/v1/teams/{team_id}"),
     ("GET", "/v1/ocr-services"),
     ("POST", "/v1/ocr-services/scan"),
     ("POST", "/v1/providers/{provider_id}/ocr-check"),
@@ -105,7 +109,7 @@ def guarded(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[AppConte
         )
     )
     try:
-        user = ctx.accounts.create_account("release-matrix", "", "release-matrix-password")
+        user = ctx.accounts.create_account("release-matrix", "", "release-matrix-password", team_name="main")
         session, _ = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
         read = ctx.accounts.create_key("matrix-read", "read")["key"]
         full = ctx.accounts.create_key("matrix-full", "full")["key"]
@@ -120,6 +124,7 @@ def snapshot(ctx: AppContext) -> dict[str, list[tuple[Any, ...]]]:
         "users",
         "local_credentials",
         "user_sessions",
+        "teams",
         "corpora",
         "documents",
         "pipelines",

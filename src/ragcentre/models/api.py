@@ -246,6 +246,8 @@ class MetadataSchema(ResponseModel):
 
 class CorpusCreate(RequestModel):
     name: str
+    # The team is chosen by the X-RAGCentre-Team-ID header; a body value must agree with it.
+    team_id: str | None = None
     metadata_schema: MetadataSchema = Field(default_factory=MetadataSchema)
 
 
@@ -270,6 +272,7 @@ class PipelineSummary(ResponseModel):
 
 class Corpus(ResponseModel):
     id: str
+    team_id: str
     name: str
     metadata_schema: MetadataSchema
     active_pipeline_id: str | None
@@ -834,6 +837,37 @@ class GcReport(ResponseModel):
     blob_bytes: int
 
 
+# ---------- Teams ----------
+
+TeamRole = Literal["viewer", "editor", "owner"]
+
+
+class TeamCreate(RequestModel):
+    name: str
+    slug: str | None = None
+
+
+class TeamPatch(RequestModel):
+    """A partial update: only the fields that are sent change. ``external_*`` accept null to clear."""
+
+    name: str | None = None
+    slug: str | None = None
+    status: Literal["active", "archived"] | None = None
+    external_group: str | None = None
+    external_default_role: TeamRole | None = None
+
+
+class Team(ResponseModel):
+    id: str
+    name: str
+    slug: str
+    status: Literal["active", "archived"]
+    external_group: str | None
+    external_default_role: TeamRole | None
+    external_allow_owner: bool
+    created_at: str
+
+
 # ---------- Accounts and API keys ----------
 
 
@@ -861,6 +895,7 @@ class SetupRequest(RequestModel):
     username: str
     display_name: str = ""
     password: str
+    team_name: str
 
 
 class LoginRequest(RequestModel):

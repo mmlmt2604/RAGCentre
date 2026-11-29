@@ -63,9 +63,9 @@ def test_missing_origin_still_requires_csrf(supplied: str) -> None:
 
 @pytest.mark.parametrize("origin", ["http://[", "", "null", "http://testserver:bad"])
 def test_malformed_origin_is_http_denial_without_side_effects(ctx: AppContext, client: TestClient, origin: str) -> None:
-    csrf = client.post("/v1/auth/setup", json={"username": "origin-user", "password": "origin-test-password"}).json()[
-        "csrf"
-    ]
+    csrf = client.post(
+        "/v1/auth/setup", json={"team_name": "main", "username": "origin-user", "password": "origin-test-password"}
+    ).json()["csrf"]
     before = ctx.db.scalar("SELECT COUNT(*) FROM corpora")
     response = client.post("/v1/corpora", json={"name": "denied"}, headers={"Origin": origin, "X-RAGCentre-CSRF": csrf})
     assert response.status_code == 403
@@ -78,7 +78,7 @@ def test_effective_proxy_scheme_controls_origin_and_secure_cookie(ctx: AppContex
     with TestClient(app, base_url="http://public.example") as client:
         response = client.post(
             "/v1/auth/setup",
-            json={"username": "proxy-user", "password": "origin-test-password"},
+            json={"team_name": "main", "username": "proxy-user", "password": "origin-test-password"},
             headers={"X-Forwarded-Proto": "https"},
         )
         assert response.status_code == 201
@@ -101,7 +101,9 @@ def test_effective_proxy_scheme_controls_origin_and_secure_cookie(ctx: AppContex
 @pytest.mark.parametrize("base", ["http://[::1]:8700", "http://testserver:80", "https://testserver"])
 def test_matching_http_origin_accepts_protected_mutation(ctx: AppContext, base: str) -> None:
     with TestClient(create_app(ctx), base_url=base) as client:
-        setup = client.post("/v1/auth/setup", json={"username": "origin-user", "password": "origin-test-password"})
+        setup = client.post(
+            "/v1/auth/setup", json={"team_name": "main", "username": "origin-user", "password": "origin-test-password"}
+        )
         response = client.post(
             "/v1/corpora", json={"name": "allowed"}, headers={"Origin": base, "X-RAGCentre-CSRF": setup.json()["csrf"]}
         )

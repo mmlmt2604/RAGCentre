@@ -2,13 +2,27 @@
 
 from fastapi import APIRouter
 
-from ragcentre.api.routers import admin, auth, corpora, documents, eval, keys, ocr, pipelines, providers, query, runs
+from ragcentre.api.routers import (
+    admin,
+    auth,
+    corpora,
+    documents,
+    eval,
+    keys,
+    ocr,
+    pipelines,
+    providers,
+    query,
+    runs,
+    teams,
+)
 
 ROUTERS: list[APIRouter] = [
     admin.router,
     auth.router,
     keys.router,
     providers.router,
+    teams.router,
     ocr.router,
     corpora.router,
     pipelines.router,

@@ -23,7 +23,7 @@ def populated(ctx: AppContext, client: TestClient) -> dict[str, Any]:
     pid = create_pipeline(ctx, cid, _pipeline())
     drain(ctx)
     ctx.db.execute("UPDATE corpora SET active_pipeline_id = ? WHERE id = ?", (pid, cid))
-    user = ctx.accounts.create_account("read-control", "", "read-control-password")
+    user = ctx.accounts.create_account("read-control", "", "read-control-password", team_name="main")
     token, csrf = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
     key = ctx.accounts.create_key("populated-read", "read")
     return {"corpus": cid, "document": doc["id"], "pipeline": pid, "token": token, "csrf": csrf, "key": key["key"]}
@@ -64,7 +64,9 @@ def test_read_key_can_query_real_index_without_csrf(client: TestClient, populate
 
 @pytest.mark.parametrize("mutation", ["expires_at", "auth_version", "disabled", "missing"])
 def test_stale_sessions_cannot_read_private_resources(ctx: AppContext, client: TestClient, mutation: str) -> None:
-    setup = client.post("/v1/auth/setup", json={"username": "stale-session", "password": "stale-session-password"})
+    setup = client.post(
+        "/v1/auth/setup", json={"team_name": "main", "username": "stale-session", "password": "stale-session-password"}
+    )
     assert setup.status_code == 201
     assert client.get("/v1/auth/me").status_code == 200
     if mutation == "expires_at":
@@ -83,7 +85,8 @@ def test_stale_sessions_cannot_read_private_resources(ctx: AppContext, client: T
 def test_session_cookie_attributes(ctx: AppContext, scheme: str, secure: bool) -> None:
     with TestClient(create_app(ctx), base_url=f"{scheme}://testserver") as browser:
         response = browser.post(
-            "/v1/auth/setup", json={"username": "cookie-control", "password": "cookie-control-password"}
+            "/v1/auth/setup",
+            json={"team_name": "main", "username": "cookie-control", "password": "cookie-control-password"},
         )
         assert response.status_code == 201
         cookie = response.headers["set-cookie"].lower()

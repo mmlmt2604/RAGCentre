@@ -16,7 +16,9 @@ def _clear_login_limiter() -> None:
 
 
 def _setup(client: TestClient) -> dict:
-    resp = client.post("/v1/auth/setup", json={"username": "alice", "display_name": "Alice", "password": PASSWORD})
+    resp = client.post(
+        "/v1/auth/setup", json={"team_name": "main", "username": "alice", "display_name": "Alice", "password": PASSWORD}
+    )
     assert resp.status_code == 201, resp.text
     return resp.json()
 

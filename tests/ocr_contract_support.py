@@ -28,6 +28,7 @@ from ragcentre.api.app import create_app
 from ragcentre.context import AppContext, open_context
 from ragcentre.providers.parsers import http as parser_http
 from ragcentre.settings import Settings
+from ragcentre.teams import create_team
 from ragcentre.testing.fakes import FakeServices, _multipart
 
 ENGINE_A = "http://parser.test:8701"
@@ -339,6 +340,7 @@ def open_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]
         max_idle_sleep_seconds=0.02,
     )
     ctx = open_context(settings, http_client_factory=farm.client_factory)
+    create_team(ctx.db, "main")
     try:
         with TestClient(create_app(ctx)) as client:
             yield Host(client, ctx, farm)

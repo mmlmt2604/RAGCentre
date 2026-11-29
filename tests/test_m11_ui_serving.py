@@ -29,7 +29,7 @@ def ui_dir(tmp_path: Path) -> Path:
 def _client(tmp_path: Path, ui_dir: Path | None, account: bool = False) -> Iterator[TestClient]:
     ctx = open_context(Settings(data_dir=tmp_path / "data", workers=0))
     if account:
-        ctx.accounts.create_account("ui-user", "", "correct-horse-battery-staple")
+        ctx.accounts.create_account("ui-user", "", "correct-horse-battery-staple", team_name="main")
     try:
         with TestClient(create_app(ctx, ui_dir=ui_dir)) as c:
             yield c

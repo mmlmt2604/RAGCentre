@@ -193,7 +193,10 @@ def test_provider_test_results(client: TestClient, fakes: FakeServices) -> None:
 def test_delete_provider_and_in_use(client: TestClient, ctx: AppContext) -> None:
     p = create(client, "tmp", "embedder", "builtin_hash", {})
     q = create(client, "used", "embedder", "builtin_hash", {})
-    ctx.db.execute("INSERT INTO corpora (id, name, metadata_schema, created_at) VALUES ('c', 'c', '{}', 'now')")
+    ctx.db.execute(
+        "INSERT INTO corpora (id, team_id, name, metadata_schema, created_at) "
+        "VALUES ('c', (SELECT id FROM teams ORDER BY created_at LIMIT 1), 'c', '{}', 'now')"
+    )
     ctx.db.execute(
         "INSERT INTO pipelines (id, corpus_id, name, config, resolved, fingerprint, created_at) "
         "VALUES ('pl', 'c', 'pl', '{}', ?, 'fp', 'now')",

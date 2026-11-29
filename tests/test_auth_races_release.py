@@ -17,7 +17,7 @@ RECOVERED = "release-operator-recovery-password"
 def test_reset_during_login_verification_cannot_issue_stale_session(
     ctx: AppContext, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    user = ctx.accounts.create_account("race-user", "", PASSWORD)
+    user = ctx.accounts.create_account("race-user", "", PASSWORD, team_name="main")
     verify = service.verify_password
 
     def reset_while_verifying(encoded: str, supplied: str) -> bool:
@@ -37,7 +37,7 @@ def test_reset_during_login_verification_cannot_issue_stale_session(
 
 @pytest.mark.parametrize("change", ["reset", "disable", "delete"])
 def test_session_issuance_rechecks_verified_account(ctx: AppContext, change: str) -> None:
-    user = ctx.accounts.create_account("race-user", "", PASSWORD)
+    user = ctx.accounts.create_account("race-user", "", PASSWORD, team_name="main")
     verified = ctx.accounts.verify_login("race-user", PASSWORD)
     assert verified is not None
     old_token, _ = ctx.accounts.create_session(user["id"], expected_auth_version=verified["auth_version"])
@@ -53,7 +53,7 @@ def test_session_issuance_rechecks_verified_account(ctx: AppContext, change: str
 
 
 def test_recovery_persists_for_independently_reopened_context(ctx: AppContext) -> None:
-    user = ctx.accounts.create_account("race-user", "", PASSWORD)
+    user = ctx.accounts.create_account("race-user", "", PASSWORD, team_name="main")
     old_token, _ = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
     key = ctx.accounts.create_key("surviving-recovery", "read")["key"]
     ctx.accounts.reset_password(user["id"], RECOVERED)
@@ -82,7 +82,7 @@ def test_recovery_persists_for_independently_reopened_context(ctx: AppContext) -
 def test_stale_browser_password_change_cannot_overwrite_operator_reset(
     ctx: AppContext, monkeypatch: pytest.MonkeyPatch, boundary: str
 ) -> None:
-    user = ctx.accounts.create_account("race-user", "", PASSWORD)
+    user = ctx.accounts.create_account("race-user", "", PASSWORD, team_name="main")
     replacement = "release-stale-browser-password"
     original: Callable[..., object] = getattr(service, f"{boundary}_password")
     triggered = False

@@ -25,7 +25,7 @@ PUBLIC_ROUTES = {"/v1/health", "/v1/auth/config", "/v1/auth/whoami", "/v1/auth/s
 def _secured(path: Path, **settings: Any) -> tuple[AppContext, dict[str, str]]:
     """A context with an account, so the guard is on, and the headers of a full API key."""
     ctx = open_context(Settings(data_dir=path, **settings))
-    ctx.accounts.create_account("guard-user", "", PASSWORD)
+    ctx.accounts.create_account("guard-user", "", PASSWORD, team_name="main")
     return ctx, {"Authorization": f"Bearer {ctx.accounts.create_key('guard', 'full')['key']}"}
 
 
@@ -126,7 +126,7 @@ def test_the_retired_token_variable_changes_nothing(tmp_path: Path, monkeypatch:
             retired = {"Authorization": "Bearer retired-token"}
             assert client.get("/v1/corpora").status_code == 200  # no account yet: nothing is required
             assert client.get("/v1/health").json()["auth_required"] is False
-            ctx.accounts.create_account("guard-user", "", PASSWORD)
+            ctx.accounts.create_account("guard-user", "", PASSWORD, team_name="main")
             assert client.get("/v1/health").json()["auth_required"] is True
             assert client.get("/v1/corpora").status_code == 401
             assert client.get("/v1/corpora", headers=retired).status_code == 401

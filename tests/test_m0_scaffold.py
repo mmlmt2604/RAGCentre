@@ -14,6 +14,7 @@ from ragcentre.api.app import create_app
 from ragcentre.context import open_context
 from ragcentre.db.migrate import current_version, latest_version, split_statements
 from ragcentre.settings import Settings
+from ragcentre.teams import create_team
 
 
 def test_health_reports_migration(client: TestClient) -> None:
@@ -37,8 +38,10 @@ def test_starting_twice_does_not_rerun_migrations(tmp_path: Path) -> None:
     try:
         with first.db.connection() as conn:
             assert current_version(conn) == latest_version()
+        team = create_team(first.db, "main")
         first.db.execute(
-            "INSERT INTO corpora (id, name, metadata_schema, created_at) VALUES ('c1', 'keep', '{}', 'now')"
+            "INSERT INTO corpora (id, team_id, name, metadata_schema, created_at) VALUES ('c1', ?, 'keep', '{}', 'now')",
+            (team["id"],),
         )
     finally:
         first.close()
@@ -66,7 +69,7 @@ def test_split_statements_handles_comments() -> None:
 
 def test_bearer_key(tmp_path: Path) -> None:
     ctx = open_context(Settings(data_dir=tmp_path))
-    ctx.accounts.create_account("scaffold-user", "", "correct-horse-battery-staple")
+    ctx.accounts.create_account("scaffold-user", "", "correct-horse-battery-staple", team_name="main")
     key = ctx.accounts.create_key("scaffold", "full")["key"]
     try:
         with TestClient(create_app(ctx)) as c:

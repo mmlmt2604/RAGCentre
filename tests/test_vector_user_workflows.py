@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from ragcentre.api.app import create_app
 from ragcentre.context import open_context
 from ragcentre.settings import Settings
+from ragcentre.teams import create_team
 from vector_workflow_helpers import (
     METADATA,
     PROFILES,
@@ -40,6 +41,7 @@ def workflow(profile: Profile, tmp_path: Path) -> Iterator[Workflow]:
             max_idle_sleep_seconds=0.05,
         )
         ctx = open_context(settings)
+        create_team(ctx.db, "main")
         try:
             with TestClient(create_app(ctx)) as client:
                 yield from opened_workflow(profile, endpoint, ctx, client)

@@ -23,6 +23,7 @@ def test_corpus_create_shape_and_conflicts(client: TestClient) -> None:
     c = _create(client)
     assert set(c) == {
         "id",
+        "team_id",
         "name",
         "metadata_schema",
         "active_pipeline_id",

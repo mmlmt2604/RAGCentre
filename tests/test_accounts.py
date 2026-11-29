@@ -22,7 +22,10 @@ def _clear_login_limiter() -> None:
 
 
 def _setup(client: TestClient, username: str = "alice", password: str = PASSWORD) -> dict:
-    resp = client.post("/v1/auth/setup", json={"username": username, "display_name": "Alice", "password": password})
+    resp = client.post(
+        "/v1/auth/setup",
+        json={"team_name": "main", "username": username, "display_name": "Alice", "password": password},
+    )
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -48,11 +51,14 @@ def test_setup_creates_account_and_session(client: TestClient) -> None:
     assert me["is_platform_admin"] is True
 
     # A second setup is refused now that an account exists.
-    assert client.post("/v1/auth/setup", json={"username": "bob", "password": PASSWORD}).status_code == 403
+    assert (
+        client.post("/v1/auth/setup", json={"team_name": "main", "username": "bob", "password": PASSWORD}).status_code
+        == 403
+    )
 
 
 def test_setup_rejects_short_password(client: TestClient) -> None:
-    resp = client.post("/v1/auth/setup", json={"username": "alice", "password": "short"})
+    resp = client.post("/v1/auth/setup", json={"team_name": "main", "username": "alice", "password": "short"})
     assert resp.status_code == 422
 
 
@@ -60,7 +66,7 @@ def test_setup_refused_on_non_loopback(tmp_path: Path) -> None:
     ctx = open_context(Settings(data_dir=tmp_path, host="0.0.0.0"))
     try:
         with TestClient(create_app(ctx)) as client:
-            resp = client.post("/v1/auth/setup", json={"username": "alice", "password": PASSWORD})
+            resp = client.post("/v1/auth/setup", json={"team_name": "main", "username": "alice", "password": PASSWORD})
             assert resp.status_code == 403
             assert resp.json()["error"]["code"] == "setup_unavailable"
     finally:
@@ -71,7 +77,12 @@ def test_setup_allowed_on_non_loopback_with_opt_in(tmp_path: Path) -> None:
     ctx = open_context(Settings(data_dir=tmp_path, host="0.0.0.0", allow_remote_setup=True))
     try:
         with TestClient(create_app(ctx)) as client:
-            assert client.post("/v1/auth/setup", json={"username": "alice", "password": PASSWORD}).status_code == 201
+            assert (
+                client.post(
+                    "/v1/auth/setup", json={"team_name": "main", "username": "alice", "password": PASSWORD}
+                ).status_code
+                == 201
+            )
     finally:
         ctx.close()
 
@@ -99,7 +110,7 @@ def test_serve_bind_gate(tmp_path: Path) -> None:
     # An existing account is what makes a public bind safe to start.
     ctx = open_context(public)
     try:
-        ctx.accounts.create_account("alice", "", PASSWORD)
+        ctx.accounts.create_account("alice", "", PASSWORD, team_name="main")
     finally:
         ctx.close()
     _require_account_for_bind(public, allow_no_account=False)

@@ -345,7 +345,7 @@ def test_fetch_rechecks_after_lock_wait(
 @pytest.mark.parametrize("credential", ["anonymous", "invalid", "read", "full", "session"])
 def test_populated_fetch_permissions(ctx: AppContext, client: TestClient, indexed: Any, credential: str) -> None:
     _, did, _, chunks = indexed
-    ctx.accounts.create_account("agent-user", "", "agent-test-password")
+    ctx.accounts.create_account("agent-user", "", "agent-test-password", team_name="main")
     if credential == "session":
         assert (
             client.post(

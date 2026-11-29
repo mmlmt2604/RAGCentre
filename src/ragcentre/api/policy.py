@@ -1,8 +1,10 @@
 """The route policy table: what every route requires of its caller.
 
 One entry per (method, route template). The request guard reads it to decide which routes are public
-and which a read-scoped key may reach. ``ids`` lists the path, query and body fields a route resolves
-to a stored resource. They are informational today and are what later authorization checks hang off.
+and which a read-scoped key may reach. ``ids`` lists the path, query, header and body fields a route
+resolves to a stored resource or team. Each is passed to :mod:`ragcentre.api.authz` by the handler, and a
+test fails when one is missing. A name that only has meaning inside an already authorized resource (a
+pipeline's ``node_id``) is listed too and is covered by authorizing that pipeline.
 A route the table does not list is never public and never reachable with a read key.
 """
 
@@ -27,7 +29,7 @@ class Policy(Enum):
 
 @dataclass(frozen=True, slots=True)
 class IdRef:
-    source: Literal["path", "query", "body"]
+    source: Literal["path", "query", "body", "header"]
     name: str
 
 
@@ -56,6 +58,10 @@ def _body(name: str) -> IdRef:
     return IdRef("body", name)
 
 
+def _header(name: str) -> IdRef:
+    return IdRef("header", name)
+
+
 def _r(method: str, template: str, policy: Policy, *ids: IdRef) -> RoutePolicy:
     return RoutePolicy(method, template, policy, ids)
 
@@ -68,6 +74,7 @@ _CORPUS, _DOCUMENT, _PIPELINE, _PROVIDER = (
     _path("provider_id"),
 )
 _DATASET, _RUN = _path("dataset_id"), _path("run_id")
+_TEAM = _header("X-RAGCentre-Team-ID")
 
 ROUTES: Final[tuple[RoutePolicy, ...]] = (
     # Built UI (GET and HEAD) and the credential-free API routes.
@@ -93,7 +100,7 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("POST", "/v1/keys", _SESSION),
     _r("DELETE", "/v1/keys/{key_id}", _SESSION, _path("key_id")),
     # Corpora, documents, pipeline status and query: reachable with a read-scoped key.
-    _r("GET", "/v1/corpora", _READ),
+    _r("GET", "/v1/corpora", _READ, _TEAM),
     _r("GET", "/v1/corpora/{corpus_id}", _READ, _CORPUS),
     _r("GET", "/v1/corpora/{corpus_id}/documents", _READ, _CORPUS, _query("pipeline_id")),
     _r("GET", "/v1/corpora/{corpus_id}/pipelines", _READ, _CORPUS),
@@ -108,6 +115,10 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     # Everything else needs a full-scope credential.
     _r("POST", "/v1/admin/gc", _ADMIN),
     _r("POST", "/v1/admin/cache/clear", _ADMIN),
+    _r("GET", "/v1/teams", _ADMIN),
+    _r("POST", "/v1/teams", _ADMIN),
+    _r("GET", "/v1/teams/{team_id}", _ADMIN, _path("team_id")),
+    _r("PATCH", "/v1/teams/{team_id}", _ADMIN, _path("team_id")),
     _r("GET", "/v1/ocr-services", _ADMIN),
     _r("POST", "/v1/ocr-services/scan", _ADMIN),
     _r("GET", "/v1/provider-types", _FULL),
@@ -120,7 +131,7 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("PUT", "/v1/providers/{provider_id}/secrets/{key}", _FULL, _PROVIDER),
     _r("DELETE", "/v1/providers/{provider_id}/secrets/{key}", _FULL, _PROVIDER),
     _r("POST", "/v1/providers/{provider_id}/ocr-check", _FULL, _PROVIDER),
-    _r("POST", "/v1/corpora", _FULL),
+    _r("POST", "/v1/corpora", _FULL, _TEAM, _body("team_id")),
     _r("PATCH", "/v1/corpora/{corpus_id}", _FULL, _CORPUS),
     _r("PATCH", "/v1/corpora/{corpus_id}/metadata-schema", _FULL, _CORPUS),
     _r("PUT", "/v1/corpora/{corpus_id}/active-pipeline", _FULL, _CORPUS, _body("pipeline_id")),

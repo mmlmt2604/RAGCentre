@@ -10,6 +10,7 @@ from ragcentre.api.app import create_app
 from ragcentre.context import AppContext, open_context
 from ragcentre.settings import Settings
 from ragcentre.testing.fakes import FakeServices
+from ragcentre.timeutil import now_iso
 
 
 @pytest.fixture
@@ -25,6 +26,11 @@ def fakes() -> FakeServices:
 @pytest.fixture
 def ctx(settings: Settings, fakes: FakeServices) -> Iterator[AppContext]:
     context = open_context(settings, http_client_factory=fakes.client_factory)
+    # Inserted directly: the ids the code under test generates must not shift for tests that pin them.
+    context.db.execute(
+        "INSERT INTO teams (id, name, slug, status, created_at) VALUES ('team-main', 'main', 'main', 'active', ?)",
+        (now_iso(),),
+    )
     yield context
     context.close()
 
