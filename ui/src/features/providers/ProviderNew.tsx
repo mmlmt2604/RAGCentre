@@ -24,7 +24,9 @@ function copyName(name: string, taken: Set<string>): string {
   return `${base}-copy`;
 }
 
-export function ProviderNew() {
+/** Add a provider to the team, or (`shared`, platform administrators) publish one that teams are then given. */
+export function ProviderNew({ shared = false }: { shared?: boolean }) {
+  const home = shared ? "/admin/shared-providers" : "/providers";
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const toast = useToast();
@@ -32,7 +34,7 @@ export function ProviderNew() {
   const providers = useProviders();
   const health = useHealth();
   const from = useProvider(params.get("from") ?? undefined);
-  const create = useCreateProvider();
+  const create = useCreateProvider(shared);
   const qc = useQueryClient();
 
   const source = from.data && "config" in from.data ? from.data : undefined;
@@ -40,7 +42,7 @@ export function ProviderNew() {
   const typeName = source?.type ?? params.get("type");
   // A team's own providers use checked HTTP or local storage only. Other store types are published by an administrator.
   const allOfKind = (types.data?.items ?? []).filter((t) => t.kind === kind);
-  const typesOfKind = allOfKind.filter((t) => t.transport !== "native_remote");
+  const typesOfKind = shared ? allOfKind : allOfKind.filter((t) => t.transport !== "native_remote");
   const managedByAdmin = allOfKind.length - typesOfKind.length;
   const type = typesOfKind.find((t) => t.type === typeName) ?? null;
 
@@ -55,10 +57,10 @@ export function ProviderNew() {
     <div className="page-pad prov-new">
       <header className="page-head">
         <div>
-          <Link to="/providers" className="back-link">
-            <ArrowLeft size={14} aria-hidden /> Providers
+          <Link to={home} className="back-link">
+            <ArrowLeft size={14} aria-hidden /> {shared ? "Shared providers" : "Providers"}
           </Link>
-          <h1>{source ? `New provider from ${source.name}` : "New provider"}</h1>
+          <h1>{source ? `New provider from ${source.name}` : shared ? "Publish a shared provider" : "New provider"}</h1>
         </div>
       </header>
 
@@ -121,6 +123,8 @@ export function ProviderNew() {
           takenNames={new Set((providers.data?.items ?? []).map((p) => p.name))}
           storageEnabled={health.data?.secret_storage_enabled ?? true}
           pending={create.isPending}
+          cancelTo={home}
+          shared={shared}
           onSubmit={async (name, config, secrets) => {
             const created = await create.mutateAsync({ name, kind: type.kind, type: type.type, config });
             const failed: string[] = [];
@@ -137,7 +141,7 @@ export function ProviderNew() {
               title: `Created ${created.name}`,
               body: failed.length ? `Could not set ${failed.join(", ")}; set it on the provider page.` : undefined,
             });
-            navigate(`/providers/${created.id}`);
+            navigate(shared ? home : `/providers/${created.id}`);
           }}
         />
       ) : null}
@@ -151,6 +155,8 @@ function ProviderForm({
   takenNames,
   storageEnabled,
   pending,
+  cancelTo,
+  shared,
   onSubmit,
 }: {
   type: ProviderType;
@@ -158,9 +164,11 @@ function ProviderForm({
   takenNames: Set<string>;
   storageEnabled: boolean;
   pending: boolean;
+  cancelTo: string;
+  shared: boolean;
   onSubmit: (name: string, config: Record<string, unknown>, secrets: [string, { env: string } | { value: string }][]) => Promise<void>;
 }) {
-  const fields = useMemo(() => configFields(limitSchema(type.config_schema, type.team_config_limits)), [type]);
+  const fields = useMemo(() => configFields(limitSchema(type.config_schema, shared ? {} : type.team_config_limits)), [type, shared]);
   const permanent = fields.filter((f) => type.fingerprint_fields.includes(f.key));
   const operational = fields.filter((f) => !type.fingerprint_fields.includes(f.key));
   const [name, setName] = useState(() => (source ? copyName(source.name, takenNames) : ""));
@@ -264,7 +272,7 @@ function ProviderForm({
         <Button type="submit" variant="primary" loading={pending}>
           {capturesInfo ? "Connect and create" : "Create provider"}
         </Button>
-        <Link to="/providers" className="link-btn">
+        <Link to={cancelTo} className="link-btn">
           Cancel
         </Link>
       </div>

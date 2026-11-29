@@ -1,7 +1,7 @@
 import { Trash2, UserPlus } from "lucide-react";
 import { useState, type SelectHTMLAttributes } from "react";
 import { ApiError } from "../../api/client";
-import { useMemberCandidates, useMembers, usePutMember, useRemoveMember } from "../../api/hooks";
+import { useKeys, useMemberCandidates, useMembers, usePutMember, useRemoveMember } from "../../api/hooks";
 import type { Member, TeamRole } from "../../api/types";
 import { Button, IconButton } from "../../components/Button";
 import { ConfirmDialog } from "../../components/Dialog";
@@ -13,6 +13,7 @@ import { nextStep } from "../../lib/errors";
 import { useToast } from "../../lib/toast";
 import { ROLE_LABEL } from "../auth/capabilities";
 import { useWorkspace } from "../auth/workspaceContext";
+import { KeysToRevoke } from "../keys/KeysToRevoke";
 
 const ROLES: TeamRole[] = ["viewer", "editor", "owner"];
 
@@ -100,6 +101,7 @@ export function MembersPage() {
   const members = useMembers(active.id);
   const put = usePutMember(active.id);
   const remove = useRemoveMember(active.id);
+  const teamKeys = useKeys();
   const [removing, setRemoving] = useState<Member | null>(null);
   const [changeError, setChangeError] = useState<unknown>(null);
   const items = members.data?.items ?? [];
@@ -206,8 +208,13 @@ export function MembersPage() {
         }}
       >
         <p>
-          {removing?.username} will no longer be able to open {active.name}. Their keys for this team stop working. Their account and other teams are not touched.
+          {removing?.username} will no longer be able to open {active.name}. Their account and other teams are not touched.
         </p>
+        <KeysToRevoke
+          keys={teamKeys.data?.items.filter((k) => k.creator_username === removing?.username)}
+          loading={teamKeys.isPending}
+          failed={teamKeys.isError}
+        />
       </ConfirmDialog>
     </div>
   );

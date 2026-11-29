@@ -3,6 +3,11 @@ import { CorpusList, ErrorBoundary, NotFound, RouteError } from "./app/pages";
 import { CorpusLayout, PageLayout, Shell } from "./app/Shell";
 import { ActivityPage } from "./features/activity/ActivityPage";
 import { AdminPage } from "./features/admin/AdminPage";
+import { SharedProvidersAdmin } from "./features/admin/SharedProvidersAdmin";
+import { TeamsAdmin } from "./features/admin/TeamsAdmin";
+import { UsersAdmin } from "./features/admin/UsersAdmin";
+import { AuditPage } from "./features/audit/AuditPage";
+import { KeysPage } from "./features/keys/KeysPage";
 import { AccountPage } from "./features/auth/Account";
 import { AuthLayout } from "./features/auth/AuthLayout";
 import { Join } from "./features/auth/Join";
@@ -56,6 +61,12 @@ export const routes: RouteObject[] = [
               { path: "providers/:providerId", element: wrap(<ProviderDetail />) },
               { path: "activity", element: wrap(<ActivityPage />) },
               { path: "admin", element: wrap(<RequireCan capability="system:admin" what="open server administration"><AdminPage /></RequireCan>) },
+              { path: "admin/teams", element: wrap(<RequireCan capability="system:admin" what="manage teams"><TeamsAdmin /></RequireCan>) },
+              { path: "admin/users", element: wrap(<RequireCan capability="system:admin" what="manage users"><UsersAdmin /></RequireCan>) },
+              { path: "admin/shared-providers", element: wrap(<RequireCan capability="system:admin" what="manage shared providers"><SharedProvidersAdmin /></RequireCan>) },
+              { path: "admin/shared-providers/new", element: wrap(<RequireCan capability="system:admin" what="publish shared providers"><ProviderNew shared /></RequireCan>) },
+              { path: "keys", element: wrap(<KeysPage />) },
+              { path: "audit", element: wrap(<RequireCan capability="audit:read" what="read the audit log"><AuditPage /></RequireCan>) },
               { path: "members", element: wrap(<RequireCan capability="members:manage" what="manage members"><MembersPage /></RequireCan>) },
               { path: "account", element: wrap(<AccountPage />) },
               { path: "*", element: <NotFound /> },

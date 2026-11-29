@@ -1,4 +1,4 @@
-import { Activity, Building2, ChevronDown, Database, Monitor, Moon, Plug, RotateCw, Settings2, Sun, UserRound, Users, WifiOff, X } from "lucide-react";
+import { Activity, Building2, ChevronDown, Database, KeyRound, Monitor, Moon, Plug, RotateCw, ScrollText, Settings2, Sun, UserRound, Users, WifiOff, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useMatch, useParams } from "react-router";
@@ -32,7 +32,9 @@ const RAIL: RailItem[] = [
   { to: "/", label: "Corpora", icon: Database, end: true },
   { to: "/providers", label: "Providers", icon: Plug },
   { to: "/activity", label: "Activity", icon: Activity },
+  { to: "/keys", label: "Keys", icon: KeyRound },
   { to: "/members", label: "Members", icon: Users, needs: "members:manage" },
+  { to: "/audit", label: "Audit", icon: ScrollText, needs: "audit:read" },
   { to: "/admin", label: "Admin", icon: Settings2, needs: "system:admin" },
 ];
 

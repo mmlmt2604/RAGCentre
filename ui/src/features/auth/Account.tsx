@@ -1,6 +1,6 @@
 import { LogOut, LockKeyhole } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router";
+import { Link, Navigate, useNavigate } from "react-router";
 import { ApiError } from "../../api/client";
 import { useChangePassword, useMe } from "../../api/hooks";
 import { Button } from "../../components/Button";
@@ -119,7 +119,7 @@ export function AccountPage() {
     <div className="page-pad narrow-page account">
       <header className="page-head">
         <h1>Account</h1>
-        <p className="page-head__sub">Your login and password. Team keys live under Team settings.</p>
+        <p className="page-head__sub">Your login and password. Team keys live under <Link to="/keys">Keys</Link>, for the team you are in.</p>
       </header>
       <Account />
     </div>

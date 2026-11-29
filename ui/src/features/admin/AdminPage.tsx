@@ -9,6 +9,7 @@ import { ErrorState, Skeleton } from "../../components/States";
 import { Badge } from "../../components/Status";
 import { bytes, count } from "../../lib/format";
 import { useToast } from "../../lib/toast";
+import { AdminNav } from "./AdminNav";
 
 /** Server details and garbage collection, which always previews before it deletes. */
 export function AdminPage() {
@@ -25,6 +26,7 @@ export function AdminPage() {
       <header className="page-head">
         <h1>Admin</h1>
       </header>
+      <AdminNav />
 
       <section className="form-section" aria-labelledby="health-title">
         <h2 id="health-title">Server</h2>
