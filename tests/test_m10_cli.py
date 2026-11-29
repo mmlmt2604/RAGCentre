@@ -189,3 +189,17 @@ def test_provider_secrets(server: str, tmp_path: Path) -> None:
     assert "sk-test" not in out
     code, out = run(server, "provider", "test", "emb")
     assert code == 1 and "emb: FAILED" in out
+
+
+def test_client_reads_the_api_key_variable_and_ignores_the_retired_token_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ragcentre.client import Client
+
+    monkeypatch.setenv("RAGCENTRE_API_TOKEN", "retired")
+    monkeypatch.delenv("RAGCENTRE_API_KEY", raising=False)
+    with Client("http://x.test") as anonymous:
+        assert "Authorization" not in anonymous._headers
+    monkeypatch.setenv("RAGCENTRE_API_KEY", "rck_key")
+    with Client("http://x.test") as keyed:
+        assert keyed._headers["Authorization"] == "Bearer rck_key"

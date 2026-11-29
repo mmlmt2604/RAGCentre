@@ -57,7 +57,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="ragcentre-mcp",
         description="A read-only MCP server for a RAGCentre knowledge base. Connects to RAGCENTRE_URL "
-        "with RAGCENTRE_API_TOKEN (use the server's read-only token).",
+        "with RAGCENTRE_API_KEY (use a read-only API key).",
     )
     p.add_argument("--version", action="version", version=f"ragcentre-mcp {__version__}")
     p.add_argument("--transport", choices=["stdio", "http"], default="stdio")
@@ -90,7 +90,7 @@ async def _run(args: argparse.Namespace) -> None:
         max_chars=args.max_chars,
         allow_full_token=args.allow_full_token,
     )
-    api = RagcentreApi(os.environ.get("RAGCENTRE_URL") or DEFAULT_URL, os.environ.get("RAGCENTRE_API_TOKEN") or None)
+    api = RagcentreApi(os.environ.get("RAGCENTRE_URL") or DEFAULT_URL, os.environ.get("RAGCENTRE_API_KEY") or None)
     try:
         catalog = await startup(api, options)
         server = build_server(api, catalog, options)

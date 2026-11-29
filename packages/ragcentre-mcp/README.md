@@ -34,7 +34,7 @@ It reads two settings from the environment:
 | Variable | |
 |---|---|
 | `RAGCENTRE_URL` | Where RAGCentre listens. Default `http://127.0.0.1:8700`. |
-| `RAGCENTRE_API_TOKEN` | A RAGCentre **read** API key, minted under **Account → API keys** in the web UI. |
+| `RAGCENTRE_API_KEY` | A RAGCentre **read** API key, minted under **Account → API keys** in the web UI. |
 
 At startup it asks RAGCentre what the token can do. If it is the full-access token, it refuses to start unless
 you pass `--allow-full-token`. The tools only read either way, but a full token in an agent's config is one leak
@@ -43,7 +43,7 @@ away from someone changing your data.
 **Claude Code**
 
 ```sh
-claude mcp add ragcentre --env RAGCENTRE_API_TOKEN=... -- ragcentre-mcp --corpus manuals
+claude mcp add ragcentre --env RAGCENTRE_API_KEY=... -- ragcentre-mcp --corpus manuals
 ```
 
 **Claude Desktop, Cursor and other clients that take JSON**
@@ -54,7 +54,7 @@ claude mcp add ragcentre --env RAGCENTRE_API_TOKEN=... -- ragcentre-mcp --corpus
     "ragcentre": {
       "command": "uvx",
       "args": ["ragcentre-mcp", "--corpus", "manuals"],
-      "env": { "RAGCENTRE_URL": "http://127.0.0.1:8700", "RAGCENTRE_API_TOKEN": "..." }
+      "env": { "RAGCENTRE_URL": "http://127.0.0.1:8700", "RAGCENTRE_API_KEY": "..." }
     }
   }
 }

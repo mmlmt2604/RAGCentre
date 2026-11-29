@@ -60,7 +60,7 @@ async def test_stdio(ragcentre_url: str) -> None:
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "ragcentre_mcp", "--corpus", "manuals"],
-        env={**os.environ, "RAGCENTRE_URL": ragcentre_url, "RAGCENTRE_API_TOKEN": "read-token"},
+        env={**os.environ, "RAGCENTRE_URL": ragcentre_url, "RAGCENTRE_API_KEY": "read-token"},
     )
     async with Client(params) as client:
         result = await client.call_tool("search", {"query": "torque", "top_k": 2})
@@ -71,7 +71,7 @@ async def test_stdio(ragcentre_url: str) -> None:
 @pytest.fixture
 def mcp_http_url(ragcentre_url: str) -> Iterator[str]:
     port = free_port()
-    env = {**os.environ, "RAGCENTRE_URL": ragcentre_url, "RAGCENTRE_API_TOKEN": "t", "RAGCENTRE_MCP_TOKEN": "mcp-s3"}
+    env = {**os.environ, "RAGCENTRE_URL": ragcentre_url, "RAGCENTRE_API_KEY": "t", "RAGCENTRE_MCP_TOKEN": "mcp-s3"}
     proc = subprocess.Popen(
         [sys.executable, "-m", "ragcentre_mcp", "--transport", "http", "--port", str(port), "--log-level", "WARNING"],
         env=env,

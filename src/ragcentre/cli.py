@@ -2,7 +2,7 @@
 
 ``serve`` and ``worker`` run in-process. Every other command is a thin client over the HTTP API
 (``ragcentre.client``): it reads ``RAGCENTRE_URL`` (default ``http://127.0.0.1:8700``) and
-``RAGCENTRE_API_TOKEN``. Corpora, providers, pipelines and datasets can be named by name or id.
+``RAGCENTRE_API_KEY``. Corpora, providers, pipelines and datasets can be named by name or id.
 ``--json`` (before the command) prints the API's JSON instead of tables.
 """
 

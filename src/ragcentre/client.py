@@ -1,7 +1,7 @@
 """A small synchronous client for the RAGCentre HTTP API, used by the CLI (section 17).
 
 It speaks only to the API: it never touches the data directory. ``RAGCENTRE_URL`` (default
-``http://127.0.0.1:8700``) and ``RAGCENTRE_API_TOKEN`` configure it.
+``http://127.0.0.1:8700``) and ``RAGCENTRE_API_KEY`` configure it.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ class Client:
         http: httpx.Client | None = None,
     ) -> None:
         self.url = (url or os.environ.get("RAGCENTRE_URL") or DEFAULT_URL).rstrip("/")
-        token = token if token is not None else os.environ.get("RAGCENTRE_API_TOKEN")
+        token = token if token is not None else os.environ.get("RAGCENTRE_API_KEY")
         headers = {"User-Agent": "ragcentre-cli"}
         if token:
             headers["Authorization"] = f"Bearer {token}"

@@ -214,7 +214,7 @@ async def test_stdio_tools_against_real_backend(backend: dict[str, Any]) -> None
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "ragcentre_mcp", "--corpus", backend["name"]],
-        env={**os.environ, "RAGCENTRE_URL": backend["url"], "RAGCENTRE_API_TOKEN": backend["read"]},
+        env={**os.environ, "RAGCENTRE_URL": backend["url"], "RAGCENTRE_API_KEY": backend["read"]},
     )
     async with Client(params) as client:
         catalog = (await client.list_tools()).tools
@@ -280,7 +280,7 @@ async def test_real_tools_fail_after_revocation(backend: dict[str, Any]) -> None
 async def test_invalid_key_cannot_start(backend: dict[str, Any], token: str | None) -> None:
     api = RagcentreApi(backend["url"], token)
     try:
-        with pytest.raises(StartupError, match="RAGCENTRE_API_TOKEN") as error:
+        with pytest.raises(StartupError, match="RAGCENTRE_API_KEY") as error:
             await startup(api, Options())
         assert "RAGCENTRE_READ_TOKEN" not in str(error.value)
     finally:
