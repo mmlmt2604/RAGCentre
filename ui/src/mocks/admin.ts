@@ -50,5 +50,7 @@ export function collect(state: MockState, dryRun: boolean): GcReport {
     node_count: dead.size,
     blob_count: 0,
     blob_bytes: 0,
+    audit_event_count: 0,
+    audit_counter_count: 0,
   };
 }

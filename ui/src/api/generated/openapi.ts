@@ -40,6 +40,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Audit
+         * @description Every team's events, and the ones that belong to no team, newest first. Platform administrators only.
+         */
+        get: operations["get_audit_v1_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/config": {
         parameters: {
             query?: never;
@@ -927,6 +947,46 @@ export interface paths {
         patch: operations["patch_team_v1_teams__team_id__patch"];
         trace?: never;
     };
+    "/v1/teams/{team_id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Team Audit
+         * @description What happened in one team, newest first. Owners of the team and platform administrators only.
+         */
+        get: operations["get_team_audit_v1_teams__team_id__audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/query-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Team Query Counts
+         * @description How many queries a team ran per hour and kind of caller, newest hour first.
+         */
+        get: operations["get_team_query_counts_v1_teams__team_id__query_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -982,6 +1042,30 @@ export interface components {
              * @enum {string}
              */
             scope: "read" | "full";
+        };
+        /** AuditEvent */
+        AuditEvent: {
+            /** Action */
+            action: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /**
+             * Actor Kind
+             * @enum {string}
+             */
+            actor_kind: "session" | "key" | "anonymous";
+            /** At */
+            at: string;
+            /** Id */
+            id: number;
+            /** Outcome */
+            outcome: string;
+            /** Target Id */
+            target_id: string | null;
+            /** Target Type */
+            target_type: string | null;
+            /** Team Id */
+            team_id: string | null;
         };
         /** AuthConfig */
         AuthConfig: {
@@ -1554,6 +1638,10 @@ export interface components {
         };
         /** GcReport */
         GcReport: {
+            /** Audit Counter Count */
+            audit_counter_count: number;
+            /** Audit Event Count */
+            audit_event_count: number;
             /** Blob Bytes */
             blob_bytes: number;
             /** Blob Count */
@@ -1839,6 +1927,13 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** Page[AuditEvent] */
+        Page_AuditEvent_: {
+            /** Items */
+            items: components["schemas"]["AuditEvent"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** Page[Corpus] */
         Page_Corpus_: {
             /** Items */
@@ -1906,6 +2001,13 @@ export interface components {
         Page_Provider_: {
             /** Items */
             items: components["schemas"]["Provider"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Page[QueryCount] */
+        Page_QueryCount_: {
+            /** Items */
+            items: components["schemas"]["QueryCount"][];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -2202,6 +2304,20 @@ export interface components {
             secret_keys: string[];
             /** Type */
             type: string;
+        };
+        /** QueryCount */
+        QueryCount: {
+            /** Count */
+            count: number;
+            /** Hour */
+            hour: string;
+            /**
+             * Principal Kind
+             * @enum {string}
+             */
+            principal_kind: "session" | "key";
+            /** Team Id */
+            team_id: string;
         };
         /** QueryDocument */
         QueryDocument: {
@@ -2660,6 +2776,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GcReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_audit_v1_audit_get: {
+        parameters: {
+            query?: {
+                /** @description Only events of this team. */
+                team_id?: string | null;
+                action?: string | null;
+                actor_id?: string | null;
+                actor_kind?: string | null;
+                since?: string | null;
+                until?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AuditEvent_"];
                 };
             };
             /** @description Validation Error */
@@ -4699,6 +4854,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Team"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_audit_v1_teams__team_id__audit_get: {
+        parameters: {
+            query?: {
+                /** @description Only this action, for example corpus.update. */
+                action?: string | null;
+                /** @description Only events by this user or key id. */
+                actor_id?: string | null;
+                /** @description session, key or anonymous. */
+                actor_kind?: string | null;
+                /** @description Only events at or after this UTC ISO-8601 time. */
+                since?: string | null;
+                /** @description Only events before this UTC ISO-8601 time. */
+                until?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AuditEvent_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_query_counts_v1_teams__team_id__query_counts_get: {
+        parameters: {
+            query?: {
+                /** @description Only hours at or after this UTC hour (YYYY-MM-DDTHH). */
+                since?: string | null;
+                /** @description Only hours before this UTC hour (YYYY-MM-DDTHH). */
+                until?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_QueryCount_"];
                 };
             };
             /** @description Validation Error */

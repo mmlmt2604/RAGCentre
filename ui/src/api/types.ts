@@ -298,6 +298,7 @@ export interface GcReport {
   dry_run: boolean;
   indexes: { id: UUID; kind: "vector" | "fts"; physical_name: string; corpus_id: UUID }[];
   node_count: number; blob_count: number; blob_bytes: number;
+  audit_event_count: number; audit_counter_count: number;   // audit rows and hourly counts past retention
 }
 
 // ---------- Accounts and API keys ----------
