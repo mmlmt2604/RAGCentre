@@ -2442,7 +2442,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "admin_token" | "key" | "session" | "none";
+            kind: "key" | "session" | "none";
             /**
              * Scope
              * @enum {string}

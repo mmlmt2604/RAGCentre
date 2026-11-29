@@ -9,16 +9,16 @@ export const MOCK_CSRF = "mock-csrf";
 export const MOCK_USER_ID = "user-1";
 export const MIN_PASSWORD_LENGTH = 15;
 
-export type Principal = { kind: "admin_token" | "key" | "session" | "none"; scope: "full" | "read" | "none" };
+export type Principal = { kind: "key" | "session" | "none"; scope: "full" | "read" | "none" };
 
 export function authRequired(state: MockState): boolean {
-  return state.account !== null || state.adminToken !== null;
+  return state.account !== null;
 }
 
 export function authConfig(state: MockState): AuthConfig {
   const hasAccount = state.account !== null;
   return {
-    auth_required: hasAccount || state.adminToken !== null,
+    auth_required: hasAccount,
     setup_required: !hasAccount,
     login_available: hasAccount,
     setup_allowed: true, // the mock always simulates a loopback bind
@@ -34,7 +34,6 @@ export function resolvePrincipal(state: MockState, request: Request): Principal 
   const auth = request.headers.get("Authorization");
   if (auth?.startsWith("Bearer ")) {
     const token = auth.slice("Bearer ".length);
-    if (state.adminToken !== null && token === state.adminToken) return { kind: "admin_token", scope: "full" };
     const key = state.apiKeys.find((k) => k.token === token);
     if (key) {
       key.last_used_at = now();

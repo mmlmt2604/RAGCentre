@@ -72,7 +72,6 @@ export function shimCommand(engine: Engine, runWith: RunWith, inContainer: boole
   const localUrl = `http://127.0.0.1:${port}`;
   if (runWith === "docker") {
     if (inContainer) {
-      notes.unshift("Run it where RAGCENTRE_API_TOKEN is set, as when you started RAGCentre.");
       return { lines: [`docker compose --profile ${id} up -d --build ${id}`], watchUrl: `http://${id}:${port}`, notes };
     }
     return {

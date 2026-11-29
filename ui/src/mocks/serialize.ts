@@ -34,7 +34,7 @@ export function health(state: MockState): Health {
     version: "0.1.0-mock",
     migration: 5,
     workers: 4,
-    auth_required: state.account !== null || state.adminToken !== null,
+    auth_required: state.account !== null,
     secret_storage_enabled: state.secretStorage,
   };
 }

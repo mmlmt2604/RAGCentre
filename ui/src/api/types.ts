@@ -307,7 +307,7 @@ export interface AuthConfig {
   login_available: boolean;  // an account exists
   setup_allowed: boolean;    // loopback bind, or RAGCENTRE_ALLOW_REMOTE_SETUP
 }
-export interface WhoAmI { scope: "full" | "read" | "none"; kind: "admin_token" | "key" | "session" | "none" }
+export interface WhoAmI { scope: "full" | "read" | "none"; kind: "key" | "session" | "none" }
 export interface Me { id: UUID; username: string; display_name: string; is_platform_admin: boolean }
 export interface SetupRequest { username: string; display_name?: string; password: string }
 export interface LoginRequest { username: string; password: string }

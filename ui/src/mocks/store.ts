@@ -109,8 +109,6 @@ export interface MockState {
   datasetItems: Record<string, EvalItem[]>;
   evalRuns: EvalRunRec[];
   nextRunId: number;
-  /** Legacy RAGCENTRE_API_TOKEN (full-scope bearer). */
-  adminToken: string | null;
   /** The single account, once created. */
   account: AccountRec | null;
   /** Whether the browser has a signed-in session cookie (mock-only). */
@@ -150,7 +148,6 @@ export function emptyState(): MockState {
     datasetItems: {},
     evalRuns: [],
     nextRunId: 1,
-    adminToken: null,
     account: null,
     session: false,
     apiKeys: [],
