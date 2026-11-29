@@ -60,6 +60,11 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "with RAGCENTRE_API_KEY (use a read-only API key).",
     )
     p.add_argument("--version", action="version", version=f"ragcentre-mcp {__version__}")
+    p.add_argument(
+        "--team",
+        default=os.environ.get("RAGCENTRE_TEAM"),
+        help="Confirm the key's team by slug or id (default RAGCENTRE_TEAM).",
+    )
     p.add_argument("--transport", choices=["stdio", "http"], default="stdio")
     p.add_argument("--host", default="127.0.0.1", help="HTTP transport: address to listen on.")
     p.add_argument("--port", type=int, default=8710, help="HTTP transport: port to listen on.")
@@ -90,7 +95,9 @@ async def _run(args: argparse.Namespace) -> None:
         max_chars=args.max_chars,
         allow_full_token=args.allow_full_token,
     )
-    api = RagcentreApi(os.environ.get("RAGCENTRE_URL") or DEFAULT_URL, os.environ.get("RAGCENTRE_API_KEY") or None)
+    api = RagcentreApi(
+        os.environ.get("RAGCENTRE_URL") or DEFAULT_URL, os.environ.get("RAGCENTRE_API_KEY") or None, team=args.team
+    )
     try:
         catalog = await startup(api, options)
         server = build_server(api, catalog, options)

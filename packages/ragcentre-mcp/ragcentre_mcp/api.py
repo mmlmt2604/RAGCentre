@@ -56,11 +56,14 @@ class RagcentreApi:
         *,
         timeout: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        team: str | None = None,
     ) -> None:
         self.url = url.rstrip("/")
         headers = {"User-Agent": f"ragcentre-mcp/{__version__}"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        if team:
+            headers["X-RAGCentre-Team-ID"] = team
         self._http = httpx.AsyncClient(
             base_url=f"{self.url}/v1", headers=headers, timeout=timeout, transport=transport, follow_redirects=False
         )

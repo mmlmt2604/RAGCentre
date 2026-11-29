@@ -54,6 +54,30 @@ async def test_old_server_is_refused(version: str) -> None:
         await api.aclose()
 
 
+async def test_client_sends_team_without_changing_the_bearer_key() -> None:
+    import httpx
+
+    fake = FakeApi()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer original-key"
+        assert request.headers["X-RAGCentre-Team-ID"] == "a"
+        return fake.handle(request)
+
+    api = RagcentreApi("http://rag.test", "original-key", team="a", transport=httpx.MockTransport(handle))
+    try:
+        assert (await startup(api, Options())).identity.team_id == "team-a"
+    finally:
+        await api.aclose()
+
+
+async def test_connection_label_cannot_write_extra_log_lines() -> None:
+    from ragcentre_mcp.models import WhoAmI
+
+    identity = WhoAmI(scope="read", team_name="A\nInjected", key_name="key\rname")
+    assert identity.connection_label == "Connected to team A Injected as key key name (read)"
+
+
 async def test_contract_server_is_accepted() -> None:
     api = RagcentreApi("http://rag.test", "t", transport=FakeApi(version="0.0.4").transport())
     try:
@@ -119,9 +143,17 @@ async def test_tools_are_listed_read_only_with_schemas() -> None:
     assert "audience (str)" in (tools["search"].description or "")
 
 
-async def test_list_corpora() -> None:
-    async with connected(FakeApi()) as client:
-        result = await call(client, "list_corpora")
+async def test_list_corpora(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("INFO"):
+        async with connected(FakeApi()) as client:
+            result = await call(client, "list_corpora")
+    identity = result.structured_content["identity"]
+    assert identity["team_name"] == "A" and identity["team_id"] == "team-a"
+    assert identity["key_name"] == "a-mcp" and identity["scope"] == "read"
+    assert identity["role_cap"] == "viewer" and identity["expires_at"]
+    label = "Connected to team A as key a-mcp (read)"
+    assert label in text_of(result) and label in caplog.text
+    assert "read-token" not in text_of(result) + caplog.text
     corpora = {c["name"]: c for c in result.structured_content["corpora"]}
     assert corpora["manuals"]["filter_fields"] == {"audience": "str", "document_id": "str"}
     assert corpora["hr"]["filter_fields"] == {"document_id": "str"}

@@ -5,6 +5,7 @@ API models ignore fields they don't name, so the server keeps working when RAGCe
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,6 +27,19 @@ class Health(_Api):
 
 class WhoAmI(_Api):
     scope: Literal["full", "read", "none"]
+    team_id: str | None = None
+    team_name: str | None = None
+    team_slug: str | None = None
+    key_id: str | None = None
+    key_name: str | None = None
+    expires_at: str | None = None
+    role_cap: Literal["viewer", "editor", "owner", "platform_admin"] | None = None
+    effective_scope: Literal["read", "full"] | None = None
+
+    @property
+    def connection_label(self) -> str:
+        label = f"Connected to team {self.team_name} as key {self.key_name} ({self.scope})"
+        return re.sub(r"[\x00-\x1f\x7f]", " ", label)
 
 
 class FieldSpec(_Api):
@@ -138,6 +152,7 @@ class CorpusInfo(BaseModel):
 
 
 class ListCorporaOutput(BaseModel):
+    identity: WhoAmI
     corpora: list[CorpusInfo]
 
 

@@ -50,8 +50,8 @@ def source_label(filename: str, start: int | None, end: int | None, heading_path
 
 def render_corpora(out: ListCorporaOutput) -> str:
     if not out.corpora:
-        return "No corpora are available."
-    lines = []
+        return f"{out.identity.connection_label}\nNo corpora are available."
+    lines = [out.identity.connection_label]
     for c in out.corpora:
         fields = ", ".join(f"{k} ({v})" for k, v in c.filter_fields.items()) or "none"
         state = "" if c.searchable else " — not searchable yet (no active pipeline)"

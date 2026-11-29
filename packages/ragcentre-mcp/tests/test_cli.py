@@ -46,6 +46,14 @@ def test_public_http_needs_mcp_token(monkeypatch: pytest.MonkeyPatch, capsys: py
     assert "RAGCENTRE_MCP_TOKEN" in err.err and err.out == ""
 
 
+def test_team_flag_overrides_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RAGCENTRE_TEAM", "a")
+    assert cli.parse_args([]).team == "a"
+    assert cli.parse_args(["--team", "b"]).team == "b"
+    monkeypatch.delenv("RAGCENTRE_TEAM")
+    assert cli.parse_args([]).team is None
+
+
 def test_argument_limits() -> None:
     with pytest.raises(SystemExit):
         cli.parse_args(["--max-chars", "10"])

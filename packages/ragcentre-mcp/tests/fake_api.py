@@ -107,7 +107,20 @@ class FakeApi:
                 raise httpx.ConnectError("refused")
             if self.whoami_status != 200:
                 return err(self.whoami_status, "unauthorized", "Bad token.")
-            return httpx.Response(200, json={"scope": self.scope})
+            return httpx.Response(
+                200,
+                json={
+                    "scope": self.scope,
+                    "team_id": "team-a",
+                    "team_slug": "a",
+                    "team_name": "A",
+                    "key_id": "key-a",
+                    "key_name": "a-mcp",
+                    "role_cap": "viewer" if self.scope == "read" else "editor",
+                    "effective_scope": self.scope if self.scope != "none" else None,
+                    "expires_at": "2027-02-01T00:00:00.000000Z",
+                },
+            )
         if request.method == "GET" and path == "/corpora":
             if self.corpora_status != 200:
                 return err(self.corpora_status, "internal_error", "Database is locked.")

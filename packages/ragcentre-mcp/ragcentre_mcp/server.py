@@ -27,6 +27,7 @@ from ragcentre_mcp.models import (
     ListCorporaOutput,
     SearchHit,
     SearchOutput,
+    WhoAmI,
 )
 
 log = logging.getLogger("ragcentre_mcp")
@@ -67,12 +68,14 @@ def _version_tuple(version: str) -> tuple[int, ...]:
 class Catalog:
     """The corpora this server exposes. Fixed by id at startup, so a rename can't widen it."""
 
-    def __init__(self, api: RagcentreApi, allowed_ids: frozenset[str] | None) -> None:
+    def __init__(self, api: RagcentreApi, allowed_ids: frozenset[str] | None, identity: WhoAmI) -> None:
         self.api = api
+        self.identity = identity
         self.allowed_ids = allowed_ids
         self.corpora: list[Corpus] = []
 
     async def refresh(self) -> list[Corpus]:
+        self.identity = await self.api.whoami()
         found = await self.api.corpora()
         self.corpora = [c for c in found if self.allowed_ids is None or c.id in self.allowed_ids]
         return self.corpora
@@ -119,7 +122,8 @@ async def startup(api: RagcentreApi, options: Options) -> Catalog:
             f"it needs RAGCentre {MIN_SERVER_VERSION} or later."
         )
     try:
-        scope = (await api.whoami()).scope
+        identity = await api.whoami()
+        scope = identity.scope
     except Unreachable as exc:
         raise StartupError(str(exc)) from None
     except ApiError as exc:
@@ -158,8 +162,11 @@ async def startup(api: RagcentreApi, options: Options) -> Catalog:
                 raise StartupError(f'--corpus "{ref}" does not exist. Corpora: {names}.')
             ids.add(match[0].id)
         allowed = frozenset(ids)
-    catalog = Catalog(api, allowed)
+    if not identity.team_id or not identity.team_name or not identity.key_name:
+        raise StartupError("RAGCentre did not identify a team key. Use a current server and set RAGCENTRE_API_KEY.")
+    catalog = Catalog(api, allowed, identity)
     catalog.corpora = [c for c in everything if allowed is None or c.id in allowed]
+    log.info("%s", identity.connection_label)
     return catalog
 
 
@@ -289,6 +296,7 @@ def build_server(api: RagcentreApi, catalog: Catalog, options: Options) -> MCPSe
         except (ApiError, Unreachable) as exc:
             raise _tool_error(exc) from None
         out = ListCorporaOutput(
+            identity=catalog.identity,
             corpora=[
                 CorpusInfo(
                     name=c.name,
@@ -298,7 +306,7 @@ def build_server(api: RagcentreApi, catalog: Catalog, options: Options) -> MCPSe
                     filter_fields=filter_fields(c),
                 )
                 for c in corpora
-            ]
+            ],
         )
         return _result(out, render_corpora(out))
 
