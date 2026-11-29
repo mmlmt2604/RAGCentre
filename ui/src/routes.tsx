@@ -5,10 +5,12 @@ import { ActivityPage } from "./features/activity/ActivityPage";
 import { AdminPage } from "./features/admin/AdminPage";
 import { AccountPage } from "./features/auth/Account";
 import { AuthLayout } from "./features/auth/AuthLayout";
+import { Join } from "./features/auth/Join";
 import { Login } from "./features/auth/Login";
 import { RequireAuth } from "./features/auth/RequireAuth";
 import { RequireCan } from "./features/auth/RequireCan";
 import { Setup } from "./features/auth/Setup";
+import { MembersPage } from "./features/members/MembersPage";
 import { CorpusNew } from "./features/corpora/CorpusNew";
 import { CorpusSettings } from "./features/corpora/CorpusSettings";
 import { DocumentDetail } from "./features/documents/DocumentDetail";
@@ -34,6 +36,7 @@ export const routes: RouteObject[] = [
     children: [
       { path: "login", element: <Login /> },
       { path: "setup", element: <Setup /> },
+      { path: "join/:token", element: <Join /> },
     ],
   },
   {
@@ -53,6 +56,7 @@ export const routes: RouteObject[] = [
               { path: "providers/:providerId", element: wrap(<ProviderDetail />) },
               { path: "activity", element: wrap(<ActivityPage />) },
               { path: "admin", element: wrap(<RequireCan capability="system:admin" what="open server administration"><AdminPage /></RequireCan>) },
+              { path: "members", element: wrap(<RequireCan capability="members:manage" what="manage members"><MembersPage /></RequireCan>) },
               { path: "account", element: wrap(<AccountPage />) },
               { path: "*", element: <NotFound /> },
             ],

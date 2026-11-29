@@ -285,3 +285,20 @@
   color: var(--text-3);
   font-size: var(--text-xs);
 }
+
+.member-candidates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--seam);
+  border-radius: var(--radius);
+}
+.member-candidates li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+}
+.member-candidates li + li {
+  border-top: 1px solid var(--seam);
+}
