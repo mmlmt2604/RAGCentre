@@ -1,12 +1,13 @@
--- Single-user account, browser sessions and named API keys.
--- `users.is_platform_admin` is always 1 in this slice: it is the seam for multi-user roles.
--- `api_keys.team_id` is NULL (global) now; multi-team adds `teams` and a foreign key here.
+-- Accounts, browser sessions, named API keys and team memberships.
+-- `users.is_platform_admin` has no default: every insert says explicitly whether the user is an administrator.
+-- Platform administrators hold no memberships; they reach every team through the capability map.
+-- `api_keys.team_id` is NULL only for a key minted before keys were tied to a team; such a key is refused everywhere.
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL CHECK (status IN ('active', 'disabled')),
-  is_platform_admin INTEGER NOT NULL DEFAULT 1,
+  is_platform_admin INTEGER NOT NULL CHECK (is_platform_admin IN (0, 1)),
   auth_version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -36,9 +37,21 @@ CREATE TABLE api_keys (
   name TEXT NOT NULL,
   scope TEXT NOT NULL CHECK (scope IN ('read', 'full')),
   token_hash TEXT NOT NULL UNIQUE,
-  team_id TEXT,
+  team_id TEXT REFERENCES teams(id),
   created_by_user_id TEXT REFERENCES users(id),
   created_at TEXT NOT NULL,
   last_used_at TEXT
 );
 CREATE INDEX api_keys_team ON api_keys (team_id);
+
+-- A user's role in a team. A user may hold one row per source (a local grant and an IdP grant); the effective
+-- role is the highest across sources.
+CREATE TABLE team_memberships (
+  team_id TEXT NOT NULL REFERENCES teams(id),
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('viewer', 'editor', 'owner')),
+  source TEXT NOT NULL CHECK (source IN ('local', 'idp')),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (team_id, user_id, source)
+);
+CREATE INDEX team_memberships_user ON team_memberships (user_id);
