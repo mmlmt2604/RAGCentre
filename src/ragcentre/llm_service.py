@@ -11,9 +11,14 @@ Spending limits come from the provider's operational settings and are checked be
 - ``max_tokens_per_run``: the estimated tokens of one document's uncached requests.
 - ``daily_token_budget``: tokens recorded in ``llm_usage`` for the provider on the current UTC day,
   plus this run's estimate. Concurrent runs check the budget independently, so it can be exceeded
-  by at most the runs in flight at once.
+  by at most the runs in flight at once. A shared provider is used by several teams, so ``llm_usage`` is the
+  combined spend of all of them: its overrun message gives no numbers, and a team never sees what others spent.
+- The team's own daily budget on a shared provider (``quotas``, set by a platform administrator): tokens the
+  team spent on that provider today (``team_usage``) plus the estimate. Its message names only that team's
+  spend.
 
-Both failures are permanent; the run can be retried once the limit is raised or the day changes.
+Every call that reaches a provider is also charged to ``team_usage``, keyed by the corpus's team and never by
+the caller. All three failures are permanent; the run can be retried once the limit is raised or the day changes.
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from ragcentre import quotas
 from ragcentre.enrichment import CHARS_PER_TOKEN, Request
 from ragcentre.errors import ExecutionError
 from ragcentre.hashing import require_team
@@ -34,7 +40,7 @@ if TYPE_CHECKING:
     from ragcentre.context import AppContext
 
 LOOKUP_CHUNK = 500
-BUDGET_EXCEEDED = "llm_budget_exceeded"
+BUDGET_EXCEEDED = quotas.BUDGET_EXCEEDED
 
 
 @dataclass
@@ -94,6 +100,7 @@ class LlmService:
                 "ON CONFLICT (provider_id, day) DO UPDATE SET tokens = tokens + excluded.tokens",
                 (provider_id, _today(), tokens),
             )
+        quotas.charge(self.ctx.db, team_id, provider_id, tokens)
 
     def used_today(self, provider_id: str) -> int:
         value = self.ctx.cache.scalar(
@@ -101,7 +108,7 @@ class LlmService:
         )
         return int(value or 0)
 
-    def _check_budget(self, provider: Any, misses: Sequence[Request]) -> int:
+    def _check_budget(self, team_id: str, provider: Any, misses: Sequence[Request]) -> int:
         estimate = sum(r.estimated_tokens() for r in misses)
         per_run = provider.config.get("max_tokens_per_run")
         if per_run is not None and estimate > int(per_run):
@@ -115,12 +122,18 @@ class LlmService:
         if daily is not None:
             used = self.used_today(provider.id)
             if used + estimate > int(daily):
-                raise ExecutionError(
-                    BUDGET_EXCEEDED,
-                    f"{provider.name} has used {used} of its {daily} tokens today (UTC) and this document "
-                    f"needs about {estimate} more. Retry tomorrow or raise daily_token_budget.",
-                    provider=provider.name,
-                )
+                if provider.shared:  # the figures are every team's combined spend: not for one team to read
+                    message = (
+                        f"{provider.name} has reached its daily token limit for today (UTC). Retry tomorrow, or ask "
+                        "a platform administrator."
+                    )
+                else:
+                    message = (
+                        f"{provider.name} has used {used} of its {daily} tokens today (UTC) and this document "
+                        f"needs about {estimate} more. Retry tomorrow or raise daily_token_budget."
+                    )
+                raise ExecutionError(BUDGET_EXCEEDED, message, provider=provider.name)
+        quotas.check_budget(self.ctx.db, team_id, provider.id, provider.name, estimate)
         return estimate
 
     def complete_all(self, team_id: str, provider_id: str, requests: Sequence[Request]) -> LlmResult:
@@ -138,7 +151,7 @@ class LlmService:
         result.n_cache_hits = sum(1 for key in keys if key in cached)
 
         if misses:
-            result.stats["estimated_tokens"] = self._check_budget(provider, list(misses.values()))
+            result.stats["estimated_tokens"] = self._check_budget(team_id, provider, list(misses.values()))
             started = time.perf_counter()
             with self.ctx.providers.lease(provider_id, team_id=team_id) as llm:
 

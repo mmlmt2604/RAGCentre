@@ -6,6 +6,10 @@ team's entries. Misses
 are embedded in batches of the provider's ``batch_size``, and each batch is written to the cache
 as soon as it returns, so a retry after a failure resumes where it stopped. Vectors come back
 in input order.
+
+Every batch that reaches the provider is charged to the team in ``team_usage`` (embedders report no token
+counts, so the charge is an estimate from the text length), and the team's daily budget on a shared provider
+is checked before the first batch: an overrun fails with the same budget error as an enrichment call.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from ragcentre import quotas
 from ragcentre.errors import ExecutionError
 from ragcentre.hashing import require_team, sha256_text
 from ragcentre.providers.base import Role, invalid_response
@@ -87,11 +92,20 @@ class EmbeddingService:
                 batch_size = max(1, int(getattr(embedder, "batch_size", 64)))
                 limit = getattr(embedder, "max_input_chars", None)
                 items = list(misses.items())
+                cap = int(limit) if limit is not None else None
+
+                def tokens_of(text: str) -> int:
+                    return quotas.estimate_tokens(len(text) if cap is None else min(len(text), cap))
+
+                quotas.check_budget(
+                    self.ctx.db, team_id, provider.id, provider.name, sum(tokens_of(text) for _, text in items)
+                )
                 started = time.perf_counter()
                 for start in range(0, len(items), batch_size):
                     batch = items[start : start + batch_size]
                     vectors = embedder.embed([text for _, text in batch], role)
                     result.n_requests += 1
+                    quotas.charge(self.ctx.db, team_id, provider.id, sum(tokens_of(text) for _, text in batch))
                     if len(vectors) != len(batch):
                         raise invalid_response(provider.name, f"sent {len(batch)} texts, got {len(vectors)} vectors")
                     rounded = [float32(v) for v in vectors]

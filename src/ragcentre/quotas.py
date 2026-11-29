@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 from ragcentre.db.connection import Database
+from ragcentre.enrichment import CHARS_PER_TOKEN
 from ragcentre.errors import ExecutionError, NotFound, ValidationFailed
 from ragcentre.timeutil import now_iso
 
@@ -31,6 +32,11 @@ USAGE_DAYS: Final = 30
 
 def today() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%d")
+
+
+def estimate_tokens(chars: int) -> int:
+    """A rough token count for text of ``chars`` characters, for providers that report none."""
+    return chars // CHARS_PER_TOKEN + 1
 
 
 # ---- ingest concurrency -------------------------------------------------------------------------

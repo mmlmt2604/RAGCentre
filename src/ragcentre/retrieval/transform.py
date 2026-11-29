@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from ragcentre import quotas
 from ragcentre.hashing import require_team, sha256_text
 from ragcentre.providers.base import LLM, Message, Role, invalid_response
 from ragcentre.retrieval.calls import provider_call
@@ -120,11 +121,22 @@ def _generate(ctx: AppContext, team_id: str, t: dict[str, Any], text: str) -> li
     provider_id = t["provider_id"]
     name = ctx.providers.for_team(team_id, provider_id).name
     messages = [Message("system", system_prompt(t["mode"], int(t["n"]), t["instructions"])), Message("user", text)]
+    limit = max_tokens(t["mode"], int(t["n"]))
 
     def call() -> list[str]:
+        prompt_tokens = quotas.estimate_tokens(sum(len(m.content) for m in messages))
+        quotas.check_budget(ctx.db, team_id, provider_id, name, prompt_tokens + limit)
         with ctx.providers.lease(provider_id, team_id=team_id) as llm:
             assert isinstance(llm, LLM)
-            completion = llm.complete(messages, max_tokens=max_tokens(t["mode"], int(t["n"])), json_output=True)
+            completion = llm.complete(messages, max_tokens=limit, json_output=True)
+        used_in = completion.input_tokens if completion.input_tokens is not None else prompt_tokens
+        used_out = completion.output_tokens
+        quotas.charge(
+            ctx.db,
+            team_id,
+            provider_id,
+            used_in + (used_out if used_out is not None else quotas.estimate_tokens(len(completion.text))),
+        )
         return parse_queries(name, completion.text, text, int(t["n"]), completion.finish_reason)
 
     return provider_call(ctx, provider_id, call)
