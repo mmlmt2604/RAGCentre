@@ -234,6 +234,28 @@ revokes the API keys they made for that team, and their access ends on their nex
 (`PATCH /v1/users/{id}` with `{"status": "disabled"}`) ends their sessions and revokes their keys at once;
 enabling them again restores the sign-in, not the keys. `ragcentre team members <team>` lists a team's members.
 
+Every API key belongs to one team and one creator, and expires. Signed-in members mint keys with
+`POST /v1/keys`, sending `X-RAGCentre-Team-ID` and `{"name": "search-mcp", "scope": "read"}`. Viewers can
+mint `read` keys. Editors and owners can mint `read` or `full` keys, and platform administrators can mint
+for any team. `expires_at` accepts an ISO-8601 timestamp with a timezone. Omit it for 90 days. A past expiry
+or one more than 365 days away is rejected.
+
+A read key reads and queries. A full key can also change corpora, documents, pipelines and evaluations.
+Every request caps these permissions at the creator's current role in the team, so demotion applies at once.
+Keys cannot manage providers, members or other keys. Members list and revoke their own keys at `GET /v1/keys`
+and `DELETE /v1/keys/{id}`. Owners and platform administrators see and revoke every key in the team.
+Creation and list responses include the team name and slug, creator and expiry. The secret is shown only
+at creation. Audit rows retain the key's creator id and scope after revocation, never its secret or hash.
+
+From the server's shell, `ragcentre account create-key --creator ana --team search --scope read` mints a
+local key named `search-cli` and shows its secret once. Pass a name after `create-key` to choose another,
+and `--expires-at` to set its expiry. This command requires access to the server's data directory.
+`ragcentre whoami` shows a key's team, name, scope, expiry and current role cap. `ragcentre team list`
+lists the caller's teams, or just the pinned team for a key. The CLI accepts `--team` and `RAGCENTRE_TEAM`.
+The Python client accepts `team=` and `RAGCENTRE_TEAM`. An explicit selector wins over the environment,
+and no team is remembered. A conflicting key selector returns `400 team_conflict` even for a missing team.
+An expired, revoked or unknown key returns the same `401` message, including from `GET /v1/auth/whoami`.
+
 Repeated failed sign-ins slow down: after a few misses for one name from one address, or many from one address,
 each further attempt from that client waits 1 to 5 seconds. Nobody is locked out, and the right password from
 another address is not delayed by someone else's guesses. Behind a reverse proxy list its address in

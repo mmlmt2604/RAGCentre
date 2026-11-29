@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Require a team, creator and expiry for every API key. Expiry defaults to 90 days and cannot exceed 365 days.
+  Viewers can mint read keys. Editors and owners can mint read or full keys. Members list and revoke their own
+  keys; owners and platform administrators can manage every key in the team. A key's permissions follow its
+  creator's current role on every request, and keys never manage providers, members or keys. Expired, revoked
+  and unknown keys receive the same 401 message. Key creation, list and audit responses carry creator and scope
+  metadata without the secret. This amends the initial migration; recreate data directories from older builds.
+- Add `ragcentre whoami` and local `ragcentre account create-key --creator USER --team TEAM --scope read`
+  (`--expires-at` sets an absolute expiry). `GET /v1/teams` and `ragcentre team list` list the caller's teams,
+  or a key's pinned team. `GET /v1/auth/whoami` reports key identity, team, expiry and current role cap, or the
+  signed-in user and their memberships. The Python client honors `RAGCENTRE_TEAM`. MCP names the team, key and
+  scope at startup and in `list_corpora`, and accepts `--team` or `RAGCENTRE_TEAM` to confirm the pinned team.
+
 - Add users and setup links. The first account is still created by first-run setup or `ragcentre account init`;
   further users are created by platform administrators with `POST /v1/users` (or `ragcentre account create-user`),
   which returns a one-time setup link (72 hours by default, `RAGCENTRE_SETUP_LINK_HOURS`) that sets the password,

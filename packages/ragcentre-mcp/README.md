@@ -29,16 +29,23 @@ tools that write or send data without thinking about that.
 uv tool install ragcentre-mcp      # or: pipx install ragcentre-mcp
 ```
 
-It reads two settings from the environment:
+It reads these settings from the environment:
 
 | Variable | |
 |---|---|
 | `RAGCENTRE_URL` | Where RAGCentre listens. Default `http://127.0.0.1:8700`. |
-| `RAGCENTRE_API_KEY` | A RAGCentre **read** API key, minted under **Account → API keys** in the web UI. |
+| `RAGCENTRE_API_KEY` | A team **read** API key, minted with a signed-in session or `ragcentre account create-key`. |
+| `RAGCENTRE_TEAM` | Optional team id or slug to confirm the key's team. `--team` overrides it. A mismatch is refused. |
 
 At startup it asks RAGCentre what the token can do. If it is the full-access token, it refuses to start unless
 you pass `--allow-full-token`. The tools only read either way, but a full token in an agent's config is one leak
 away from someone changing your data.
+
+The startup log names the team and key, for example `Connected to team search as key search-mcp (read)`.
+`list_corpora` repeats that line and returns the team, key, scope, expiry and current creator role cap in its
+structured `identity` field. Keys expire after 90 days by default, at most 365 days, and their permissions
+follow the creator's current team role. Removing or disabling the creator revokes the key. The client keeps
+sending that key as a bearer credential. It cannot switch the key to another team.
 
 **Claude Code**
 
