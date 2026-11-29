@@ -7,11 +7,24 @@
   the first team's name. Platform administrators manage teams with `GET/POST /v1/teams` and
   `GET/PATCH /v1/teams/{id}`, or `ragcentre team list` and `ragcentre team create`. Corpus responses carry
   `team_id`. `GET` and `POST /v1/corpora` act for the team named in the `X-RAGCentre-Team-ID` header (an id
-  or a slug); it may be left out while exactly one team exists, and otherwise the API answers
-  `400 team_required` with the team list. The CLI takes `--team <slug|id>` or `RAGCENTRE_TEAM` and
+  or a slug); a signed-in user must send it (the API answers `400 team_required` with the caller's own
+  teams), and only first-run access before any account exists may leave it out while one team exists. The CLI takes `--team <slug|id>` or `RAGCENTRE_TEAM` and
   remembers nothing. Routes that take a corpus, document, pipeline, dataset, run or chunk id now answer 404
   when it does not exist. This changes the initial database migration: recreate a data directory made by an
   earlier build.
+- Add team membership and roles. A user is a viewer, editor or owner of each team they belong to, or a platform
+  administrator who reaches every team. The role is read from the database on every request, so removing or
+  demoting someone applies on their next call. Viewers read, query and download originals; editors also change
+  corpora, documents, pipelines and evaluations; owners also manage the team's API keys. Providers and
+  `/v1/teams` stay with platform administrators. A user in one team gets `404` for another team's data, the same
+  answer as for an id that does not exist, and `403 forbidden` (or `403 team_archived`) for what their role
+  does not allow. Every API key is tied to one team: a key made before this change has none and is refused until
+  it is replaced, `POST /v1/keys` stamps the team in the header, and a different team in the header gives
+  `400 team_conflict`. `GET /v1/auth/me` lists `memberships`, and `GET /v1/auth/whoami` adds `team_id` and
+  `team_name` for a key. API responses now carry `Cache-Control: no-store` and `Vary: X-RAGCentre-Team-ID`.
+  The web UI does not send the team header yet, so listing and creating corpora, keys and providers from the
+  browser needs it before it works against a server with accounts. This changes the initial database
+  migration: recreate a data directory made by an earlier build.
 - Remove the `RAGCENTRE_API_TOKEN` server credential and the `admin_token` principal. Nothing reads the
   variable now, and `GET /v1/auth/whoami` no longer reports `kind: "admin_token"`. Create the first
   account in the browser on a loopback bind, or with `ragcentre account init` (in Compose,
