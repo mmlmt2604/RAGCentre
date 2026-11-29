@@ -19,6 +19,7 @@ from ragcentre.retrieval.fusion import SourceMatch, interleave, rrf, weighted
 from ragcentre.retrieval.transform import Probe
 from ragcentre.retrieval.transform import plan as plan_query
 from ragcentre.stores.filter_sql import check_field, compile_sqlite
+from ragcentre.teams import corpus_team
 
 if TYPE_CHECKING:
     from ragcentre.context import AppContext
@@ -157,8 +158,8 @@ class _GroupOut:
     rerank_ms: float | None
 
 
-def _embed(ctx: AppContext, embedder_id: str, role: Role, texts: list[str]) -> list[list[float]]:
-    return _provider_call(ctx, embedder_id, lambda: ctx.embeddings.embed(embedder_id, role, texts).vectors)
+def _embed(ctx: AppContext, team_id: str, embedder_id: str, role: Role, texts: list[str]) -> list[list[float]]:
+    return _provider_call(ctx, embedder_id, lambda: ctx.embeddings.embed(team_id, embedder_id, role, texts).vectors)
 
 
 def _fuse_probes(
@@ -194,6 +195,7 @@ def query(
     if pipeline["corpus_id"] != corpus_id:
         raise ValidationFailed("That pipeline does not belong to this corpus.")
     resolved = json.loads(pipeline["resolved"])
+    team_id = corpus_team(ctx.db, corpus_id)
     schema = json.loads(ctx.db.scalar("SELECT metadata_schema FROM corpora WHERE id = ?", (corpus_id,)))
     f = parse_filter(filter_, schema_types(schema))
     defaults = {name: spec["default"] for name, spec in schema.get("fields", {}).items()}
@@ -210,6 +212,7 @@ def query(
         ctx,
         transform_runtime,
         text,
+        team_id=team_id,
         enabled=transform is not False,
         has_keyword_source=any(s["kind"] == "index_fts" for s in sources),
     )
@@ -230,7 +233,7 @@ def query(
             if not group:
                 continue
             started = time.perf_counter()
-            embedded = _embed(ctx, embedder_id, role, [p.text for p in group])
+            embedded = _embed(ctx, team_id, embedder_id, role, [p.text for p in group])
             embed_ms += (time.perf_counter() - started) * 1000
             for probe, vector in zip(group, embedded, strict=True):
                 if index["dim"] is not None and len(vector) != int(index["dim"]):

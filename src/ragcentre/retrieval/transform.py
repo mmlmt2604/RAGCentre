@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from ragcentre.hashing import sha256_text
+from ragcentre.hashing import require_team, sha256_text
 from ragcentre.providers.base import LLM, Message, Role, invalid_response
 from ragcentre.retrieval.calls import provider_call
 from ragcentre.retrieval.prompts import max_tokens, system_prompt
@@ -92,9 +92,10 @@ def parse_queries(provider: str, content: str, original: str, limit: int, finish
     return out
 
 
-def _cache_get(ctx: AppContext, transform_fp: str, query_sha: str) -> list[str] | None:
+def _cache_get(ctx: AppContext, team_id: str, transform_fp: str, query_sha: str) -> list[str] | None:
     row = ctx.cache.one(
-        "SELECT output FROM query_transforms WHERE transform_fp = ? AND query_sha256 = ?", (transform_fp, query_sha)
+        "SELECT output FROM query_transforms WHERE team_id = ? AND transform_fp = ? AND query_sha256 = ?",
+        (require_team(team_id), transform_fp, query_sha),
     )
     if row is None:
         return None
@@ -105,13 +106,13 @@ def _cache_get(ctx: AppContext, transform_fp: str, query_sha: str) -> list[str] 
     return value if isinstance(value, list) and all(isinstance(v, str) for v in value) else None
 
 
-def _cache_put(ctx: AppContext, transform_fp: str, query_sha: str, queries: list[str]) -> None:
+def _cache_put(ctx: AppContext, team_id: str, transform_fp: str, query_sha: str, queries: list[str]) -> None:
     # Its own short transaction, after the LLM call. Concurrent identical queries both succeed.
     with ctx.cache.write() as conn:
         conn.execute(
-            "INSERT OR IGNORE INTO query_transforms (transform_fp, query_sha256, output, created_at) "
-            "VALUES (?, ?, ?, ?)",
-            (transform_fp, query_sha, json.dumps(queries, ensure_ascii=False), now_iso()),
+            "INSERT OR IGNORE INTO query_transforms (team_id, transform_fp, query_sha256, output, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (require_team(team_id), transform_fp, query_sha, json.dumps(queries, ensure_ascii=False), now_iso()),
         )
 
 
@@ -134,22 +135,25 @@ def plan(
     transform: dict[str, Any] | None,
     text: str,
     *,
+    team_id: str,
     enabled: bool = True,
     has_keyword_source: bool = True,
 ) -> QueryPlan:
-    """The probes to search for ``text``. ``transform`` is the runtime form from the pipeline."""
+    """The probes to search for ``text``. ``transform`` is the runtime form from the pipeline; ``team_id`` is the
+    corpus's team, whose cache entries are the only ones this query may read or write."""
+    require_team(team_id)
     if transform is None or not enabled:
         return QueryPlan(None, [_original(text)], False, None)
     mode = transform["mode"]
     query_sha = sha256_text(text)
-    generated = _cache_get(ctx, transform["fp"], query_sha)
+    generated = _cache_get(ctx, team_id, transform["fp"], query_sha)
     cached = generated is not None
     llm_ms: float | None = None
     if generated is None:
         started = time.perf_counter()
         generated = _generate(ctx, transform, text)
         llm_ms = round((time.perf_counter() - started) * 1000, 2)
-        _cache_put(ctx, transform["fp"], query_sha, generated)
+        _cache_put(ctx, team_id, transform["fp"], query_sha, generated)
 
     if not generated:
         # The model had nothing new to add, so search what was asked, on every source.

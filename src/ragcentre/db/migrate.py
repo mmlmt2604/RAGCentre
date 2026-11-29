@@ -16,27 +16,37 @@ from ragcentre.db.connection import Database
 
 _NAME = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 
+# Every cache of content or of provider output is keyed by the team that asked, so one team's text and
+# queries are never answered from, or revealed by, another team's entries (section 2.4 of the multi-team
+# design). ``llm_usage`` counts spend per provider, not content, and has no team.
 CACHE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS embeddings (
+  team_id TEXT NOT NULL,
   embedder_fp TEXT NOT NULL, role TEXT NOT NULL, text_sha256 TEXT NOT NULL,
   dim INTEGER NOT NULL, vector BLOB NOT NULL,
-  PRIMARY KEY (embedder_fp, role, text_sha256)
+  PRIMARY KEY (team_id, embedder_fp, role, text_sha256)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS llm_responses (
+  team_id TEXT NOT NULL,
   llm_fp TEXT NOT NULL, request_sha256 TEXT NOT NULL,
   text TEXT NOT NULL, input_tokens INTEGER, output_tokens INTEGER,
-  PRIMARY KEY (llm_fp, request_sha256)
+  PRIMARY KEY (team_id, llm_fp, request_sha256)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS llm_usage (
   provider_id TEXT NOT NULL, day TEXT NOT NULL, tokens INTEGER NOT NULL,
   PRIMARY KEY (provider_id, day)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS query_transforms (
+  team_id TEXT NOT NULL,
   transform_fp TEXT NOT NULL, query_sha256 TEXT NOT NULL,
   output TEXT NOT NULL, created_at TEXT NOT NULL,
-  PRIMARY KEY (transform_fp, query_sha256)
+  PRIMARY KEY (team_id, transform_fp, query_sha256)
 ) WITHOUT ROWID;
 """
+
+# The tables whose rows hold a team's content. A cache file written before they carried ``team_id`` has
+# entries that cannot be attributed to a team, and serving them would reopen the cross-team leak.
+TEAM_KEYED_CACHES = ("embeddings", "llm_responses", "query_transforms")
 
 
 class StartupError(RuntimeError):
@@ -141,6 +151,13 @@ def verify(db: Database) -> int:
 
 
 def migrate_cache(cache: Database) -> None:
+    """Create the cache tables. ``CREATE TABLE IF NOT EXISTS`` never alters a table, so a team-keyed table
+    left by an older version (no ``team_id`` column) is dropped first and recreated empty. The cache is
+    disposable: the next run recomputes what it held. ``llm_usage`` is kept."""
     with cache.write() as conn:
+        for table in TEAM_KEYED_CACHES:
+            columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+            if columns and "team_id" not in columns:
+                conn.execute(f"DROP TABLE {table}")
         for stmt in split_statements(CACHE_SCHEMA):
             conn.execute(stmt)

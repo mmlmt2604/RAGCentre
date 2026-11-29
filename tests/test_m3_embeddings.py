@@ -13,6 +13,8 @@ from ragcentre.providers.embedders.builtin_hash import hash_embed
 from ragcentre.testing.fakes import CHUNKER_URL, EMBEDDER_URL, PARSER_URL, RERANKER_URL, FakeServices
 from ragcentre.vectors import cosine_similarity, norm
 
+TEAM = "team-main"  # the team the shared ``ctx`` fixture creates
+
 
 def embedder(ctx: AppContext, **config: object) -> str:
     row = ctx.providers.create(
@@ -24,23 +26,23 @@ def embedder(ctx: AppContext, **config: object) -> str:
 def test_second_embedding_makes_no_http_calls(ctx: AppContext, fakes: FakeServices) -> None:
     pid = embedder(ctx, batch_size=3)
     texts = [f"text number {i}" for i in range(10)]
-    first = ctx.embeddings.embed(pid, "document", texts)
+    first = ctx.embeddings.embed(TEAM, pid, "document", texts)
     assert first.n_cache_hits == 0 and first.n_requests == 4
     assert fakes.count("embedder") == 4
     fakes.reset_counts()
-    second = ctx.embeddings.embed(pid, "document", texts)
+    second = ctx.embeddings.embed(TEAM, pid, "document", texts)
     assert fakes.count("embedder") == 0
     assert second.n_cache_hits == 10
     assert second.vectors == first.vectors
     # Queries are cached separately from documents.
-    ctx.embeddings.embed(pid, "query", texts[:1])
+    ctx.embeddings.embed(TEAM, pid, "query", texts[:1])
     assert fakes.count("embedder") == 1
 
 
 def test_vectors_in_input_order_and_duplicates(ctx: AppContext, fakes: FakeServices) -> None:
     pid = embedder(ctx, batch_size=2)
     texts = ["alpha", "beta", "alpha", "gamma", "beta"]
-    res = ctx.embeddings.embed(pid, "document", texts)
+    res = ctx.embeddings.embed(TEAM, pid, "document", texts)
     assert fakes.embedded_texts == ["alpha", "beta", "gamma"]  # each distinct text once
     for text, vec in zip(texts, res.vectors, strict=True):
         assert cosine_similarity(vec, hash_embed(text, 64)) == pytest.approx(1.0, abs=1e-6)
@@ -51,12 +53,12 @@ def test_failure_on_third_batch_keeps_first_two_cached(ctx: AppContext, fakes: F
     texts = [f"t{i}" for i in range(7)]
     fakes.fail_on("embedder", "/embeddings", {3})
     with pytest.raises(ExecutionError) as exc:
-        ctx.embeddings.embed(pid, "document", texts)
+        ctx.embeddings.embed(TEAM, pid, "document", texts)
     assert exc.value.retryable
     assert ctx.cache.scalar("SELECT COUNT(*) FROM embeddings") == 4
     fakes.reset_counts()
     fakes.fail_on("embedder", "/embeddings", set())
-    res = ctx.embeddings.embed(pid, "document", texts)
+    res = ctx.embeddings.embed(TEAM, pid, "document", texts)
     assert res.n_cache_hits == 4
     assert fakes.embedded_texts == ["t4", "t5", "t6"]
     assert fakes.count("embedder") == 2
@@ -64,12 +66,12 @@ def test_failure_on_third_batch_keeps_first_two_cached(ctx: AppContext, fakes: F
 
 def test_prefixes_truncation_and_normalise(ctx: AppContext, fakes: FakeServices) -> None:
     pid = embedder(ctx, query_prefix="q: ", document_prefix="d: ", max_input_chars=8, normalize=True, dimensions=16)
-    res = ctx.embeddings.embed(pid, "document", ["hello world", "hi"])
+    res = ctx.embeddings.embed(TEAM, pid, "document", ["hello world", "hi"])
     assert fakes.embedded_texts == ["d: hello", "d: hi"]
     assert res.n_truncated == 1
     assert all(norm(v) == pytest.approx(1.0, abs=1e-5) for v in res.vectors)
     assert len(res.vectors[0]) == 16
-    ctx.embeddings.embed(pid, "query", ["x"])
+    ctx.embeddings.embed(TEAM, pid, "query", ["x"])
     assert fakes.embedded_texts[-1] == "q: x"
     body = fakes.requests[-1].read()
     assert b'"dimensions":16' in body.replace(b" ", b"")
@@ -78,7 +80,7 @@ def test_prefixes_truncation_and_normalise(ctx: AppContext, fakes: FakeServices)
 
 def test_dimensions_not_sent_unless_configured(ctx: AppContext, fakes: FakeServices) -> None:
     pid = embedder(ctx)
-    ctx.embeddings.embed(pid, "document", ["x"])
+    ctx.embeddings.embed(TEAM, pid, "document", ["x"])
     assert b"dimensions" not in fakes.requests[-1].read()
 
 
@@ -98,14 +100,16 @@ def test_invalid_embedding_responses_are_permanent(
     pid = embedder(ctx)
     fakes.script("embedder", "/embeddings", [httpx.Response(200, json=response)])
     with pytest.raises(ExecutionError) as exc:
-        ctx.embeddings.embed(pid, "document", ["a", "b"])
+        ctx.embeddings.embed(TEAM, pid, "document", ["a", "b"])
     assert not exc.value.retryable
     assert problem in exc.value.message
 
 
 def test_builtin_hash_embedding(ctx: AppContext) -> None:
     pid = ctx.providers.create("hash", "embedder", "builtin_hash", {"dimensions": 128}).id
-    res = ctx.embeddings.embed(pid, "document", ["The warranty period is 24 months", "warranty period", "bananas"])
+    res = ctx.embeddings.embed(
+        TEAM, pid, "document", ["The warranty period is 24 months", "warranty period", "bananas"]
+    )
     a, b, c = res.vectors
     assert len(a) == 128 and norm(a) == pytest.approx(1.0, abs=1e-5)
     assert cosine_similarity(a, b) > cosine_similarity(a, c)
@@ -159,7 +163,7 @@ def test_unreachable_embedder_is_retryable(ctx: AppContext) -> None:
         "far", "embedder", "openai_compatible", {"base_url": "http://nowhere.invalid", "model": "m"}
     ).id
     with pytest.raises(ExecutionError) as exc:
-        ctx.embeddings.embed(pid, "document", ["x"])
+        ctx.embeddings.embed(TEAM, pid, "document", ["x"])
     assert exc.value.retryable
 
 

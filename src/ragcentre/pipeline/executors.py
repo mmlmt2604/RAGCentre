@@ -224,7 +224,7 @@ def execute_enrich(ctx: AppContext, claim: Any) -> dict[str, Any]:
             for c in chunks
         ],
     )
-    res = ctx.llm.complete_all(runtime["provider_id"], requests)
+    res = ctx.llm.complete_all(corpus_team(ctx.db, claim.corpus_id), runtime["provider_id"], requests)
     with ctx.db.write() as conn:
         if not is_current(ctx, claim):
             return {"duration_ms": 0.0}
@@ -334,7 +334,9 @@ def execute_embed(ctx: AppContext, claim: Any) -> dict[str, Any]:
     text_fp = node["resolved"]["upstream"][0]
     provider_id = node["resolved"]["runtime"]["provider_id"]
     chunks = _text_chunks(ctx, text_fp, claim.document_id)
-    res = ctx.embeddings.embed(provider_id, "document", [_embedded(c) for c in chunks])
+    res = ctx.embeddings.embed(
+        corpus_team(ctx.db, claim.corpus_id), provider_id, "document", [_embedded(c) for c in chunks]
+    )
     return {
         "duration_ms": round((time.perf_counter() - started) * 1000, 2),
         "n_texts": res.n_texts,
@@ -352,7 +354,9 @@ def execute_index_vector(ctx: AppContext, claim: Any) -> dict[str, Any]:
     embedder_provider_id = embed_node["resolved"]["runtime"]["provider_id"]
     text_fp = embed_node["resolved"]["upstream"][0]
     chunks = _text_chunks(ctx, text_fp, claim.document_id)
-    res = ctx.embeddings.embed(embedder_provider_id, "document", [_embedded(c) for c in chunks])
+    res = ctx.embeddings.embed(
+        corpus_team(ctx.db, claim.corpus_id), embedder_provider_id, "document", [_embedded(c) for c in chunks]
+    )
     vectors = res.vectors
     doc_meta = json.loads(ctx.db.scalar("SELECT metadata FROM documents WHERE id = ?", (claim.document_id,)))
     schema = json.loads(ctx.db.scalar("SELECT metadata_schema FROM corpora WHERE id = ?", (claim.corpus_id,)))

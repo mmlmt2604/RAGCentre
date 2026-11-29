@@ -18,13 +18,20 @@ from ragcentre.pipeline.planner import create_pipeline, resolve_for_corpus
 from ragcentre.retrieval import engine, prompts
 from ragcentre.retrieval.engine import query
 from ragcentre.retrieval.fusion import interleave
-from ragcentre.retrieval.transform import Probe, QueryPlan, plan
+from ragcentre.retrieval.transform import Probe, QueryPlan
+from ragcentre.retrieval.transform import plan as _plan
 from ragcentre.testing.fakes import LLM_URL, RERANKER_URL, FakeServices
 from test_m5_pipelines import _add_providers, _base_pipeline
 from test_m5_pipelines import _corpus as _m5_corpus
 from test_m6_ingestion import _corpus, _pipeline, _upload
 from test_m7_retrieval import drain
 from test_m10_cli import run, server  # noqa: F401 (server is a fixture)
+
+TEAM = "team-main"  # the team the shared ``ctx`` fixture creates
+
+
+def plan(ctx: AppContext, transform: dict[str, Any] | None, text: str, **kwargs: Any) -> QueryPlan:
+    return _plan(ctx, transform, text, team_id=TEAM, **kwargs)
 
 
 def _setup(ctx: AppContext) -> str:

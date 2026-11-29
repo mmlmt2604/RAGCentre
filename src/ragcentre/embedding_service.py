@@ -1,6 +1,8 @@
 """Cache-through embedding (section 12.4).
 
-Every text is looked up in ``cache.db`` by ``(embedder provider_fp, role, sha256(text))``. Misses
+Every text is looked up in ``cache.db`` by ``(team, embedder provider_fp, role, sha256(text))``. The team is
+the corpus's owner and is required, so one team's texts are never answered from, or revealed by, another
+team's entries. Misses
 are embedded in batches of the provider's ``batch_size``, and each batch is written to the cache
 as soon as it returns, so a retry after a failure resumes where it stopped. Vectors come back
 in input order.
@@ -14,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from ragcentre.errors import ExecutionError
-from ragcentre.hashing import sha256_text
+from ragcentre.hashing import require_team, sha256_text
 from ragcentre.providers.base import Role, invalid_response
 from ragcentre.vectors import float32, pack, unpack
 
@@ -42,34 +44,36 @@ class EmbeddingService:
     def __init__(self, ctx: AppContext) -> None:
         self.ctx = ctx
 
-    def _lookup(self, embedder_fp: str, role: str, shas: Sequence[str]) -> dict[str, list[float]]:
+    def _lookup(self, team_id: str, embedder_fp: str, role: str, shas: Sequence[str]) -> dict[str, list[float]]:
         found: dict[str, list[float]] = {}
         unique = list(dict.fromkeys(shas))
         for start in range(0, len(unique), LOOKUP_CHUNK):
             part = unique[start : start + LOOKUP_CHUNK]
             marks = ",".join("?" for _ in part)
             rows = self.ctx.cache.all(
-                f"SELECT text_sha256, vector FROM embeddings WHERE embedder_fp = ? AND role = ? "
+                f"SELECT text_sha256, vector FROM embeddings WHERE team_id = ? AND embedder_fp = ? AND role = ? "
                 f"AND text_sha256 IN ({marks})",
-                [embedder_fp, role, *part],
+                [team_id, embedder_fp, role, *part],
             )
             for row in rows:
                 found[row["text_sha256"]] = unpack(bytes(row["vector"]))
         return found
 
-    def _store(self, embedder_fp: str, role: str, items: Sequence[tuple[str, list[float]]]) -> None:
+    def _store(self, team_id: str, embedder_fp: str, role: str, items: Sequence[tuple[str, list[float]]]) -> None:
         with self.ctx.cache.write() as conn:
             conn.executemany(
-                "INSERT OR REPLACE INTO embeddings (embedder_fp, role, text_sha256, dim, vector) VALUES (?, ?, ?, ?, ?)",
-                [(embedder_fp, role, sha, len(vec), pack(vec)) for sha, vec in items],
+                "INSERT OR REPLACE INTO embeddings (team_id, embedder_fp, role, text_sha256, dim, vector) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [(team_id, embedder_fp, role, sha, len(vec), pack(vec)) for sha, vec in items],
             )
 
-    def embed(self, provider_id: str, role: Role, texts: Sequence[str]) -> EmbedResult:
+    def embed(self, team_id: str, provider_id: str, role: Role, texts: Sequence[str]) -> EmbedResult:
+        require_team(team_id)
         provider = self.ctx.providers.get(provider_id)
         if provider.kind != "embedder":
             raise ExecutionError("provider_error", f"{provider.name} is not an embedder", provider=provider.name)
         shas = [sha256_text(t) for t in texts]
-        cached = self._lookup(provider.fingerprint, role, shas)
+        cached = self._lookup(team_id, provider.fingerprint, role, shas)
         result = EmbedResult(vectors=[], n_texts=len(texts))
 
         misses: dict[str, str] = {}
@@ -92,7 +96,10 @@ class EmbeddingService:
                         raise invalid_response(provider.name, f"sent {len(batch)} texts, got {len(vectors)} vectors")
                     rounded = [float32(v) for v in vectors]
                     self._store(
-                        provider.fingerprint, role, [(sha, vec) for (sha, _), vec in zip(batch, rounded, strict=True)]
+                        team_id,
+                        provider.fingerprint,
+                        role,
+                        [(sha, vec) for (sha, _), vec in zip(batch, rounded, strict=True)],
                     )
                     for (sha, _), vec in zip(batch, rounded, strict=True):
                         cached[sha] = vec
