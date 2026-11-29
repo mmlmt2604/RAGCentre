@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add per-team quotas and fair scheduling. Workers claim runs one team at a time, the team that was served
+  least recently first, so a team with a large backlog no longer delays another team's work. Platform
+  administrators can cap a team's concurrent runs or pause its ingestion (`PUT /v1/teams/{id}/limits`,
+  `ragcentre team limits TEAM --ingest-concurrency N`; `RAGCENTRE_TEAM_INGEST_CONCURRENCY` sets the default) and
+  set a daily token budget per team on a shared provider (`PUT /v1/teams/{id}/provider-budgets/{provider_id}`,
+  `ragcentre team budget TEAM PROVIDER --daily-tokens N`). Every LLM and embedding call is charged to the team that
+  owns the corpus; a team's owners read their own spend, budgets and queue at `GET /v1/teams/{id}/usage`. A run that
+  would pass a budget stops with `llm_budget_exceeded`, naming only that team's own spend. This amends the initial
+  migrations; recreate data directories from older builds.
+
 - Stores that open their own connections through a database client (Qdrant, pgvector, Chroma server or cloud,
   LanceDB, Redis, Weaviate, Elasticsearch, OpenSearch, Milvus, Pinecone, MongoDB) can no longer be team providers,
   because connect-time egress checks cannot apply to them. Creating, editing or testing one as a team provider

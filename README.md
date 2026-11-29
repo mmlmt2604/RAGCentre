@@ -193,6 +193,7 @@ Run `ragcentre COMMAND --help` for details.
 | `RAGCENTRE_DATA_DIR` | `./data` | Database, blobs, embedding cache and the default vector store |
 | `RAGCENTRE_HOST` / `RAGCENTRE_PORT` | `127.0.0.1` / `8700` | Where `serve` listens |
 | `RAGCENTRE_WORKERS` | `4` | Ingestion worker threads |
+| `RAGCENTRE_TEAM_INGEST_CONCURRENCY` | unset | Most node runs one team may have running at once (unset: no cap). A platform administrator can set a different cap, or pause ingestion, for one team |
 | `RAGCENTRE_ALLOW_REMOTE_SETUP` | unset | Allow first-run account setup in the browser on a non-loopback bind |
 | `RAGCENTRE_SECRET_KEY` | unset | Fernet key for storing provider secrets; without it only environment-variable references are allowed |
 | `RAGCENTRE_SECRET_ENV_PREFIXES` | `RAGCENTRE_PROVIDER_` | Comma-separated prefixes allowed for provider secret references |
