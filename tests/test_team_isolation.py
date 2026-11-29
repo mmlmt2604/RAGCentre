@@ -252,6 +252,9 @@ CASES: tuple[Case, ...] = (
         VIEWER,
         lambda s: {"params": {"a": s.ids["pipeline_id"], "b": s.ids["other_pipeline_id"], "metric": "recall@3"}},
     ),
+    # the team's own audit log: owner
+    Case("GET", "/v1/teams/{team_id}/audit", OWNER, _none),
+    Case("GET", "/v1/teams/{team_id}/query-counts", OWNER, _none),
     # writing: editor
     Case("PATCH", "/v1/corpora/{corpus_id}", EDITOR, lambda s: {"json": {"name": uniq("renamed")}}),
     Case("PATCH", "/v1/corpora/{corpus_id}/metadata-schema", EDITOR, lambda s: {"json": {"fields": {}}}),
@@ -315,6 +318,7 @@ CASES: tuple[Case, ...] = (
     Case("POST", "/v1/teams", ADMIN, lambda s: {"json": {"name": uniq("T")}}, kind="platform"),
     Case("GET", "/v1/teams/{team_id}", ADMIN, _none, kind="platform"),
     Case("PATCH", "/v1/teams/{team_id}", ADMIN, lambda s: {"json": {"name": uniq("Renamed")}}, kind="platform"),
+    Case("GET", "/v1/audit", ADMIN, _none, kind="platform"),
     Case("GET", "/v1/ocr-services", ADMIN, _none, kind="platform"),
     Case("POST", "/v1/ocr-services/scan", ADMIN, _none, kind="platform"),
 )

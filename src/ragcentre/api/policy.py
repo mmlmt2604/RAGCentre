@@ -84,7 +84,7 @@ _DATASET, _RUN = _path("dataset_id"), _path("run_id")
 _TEAM = _header("X-RAGCentre-Team-ID")
 _READ_CORPUS, _WRITE_CORPUS, _QUERY = Capability.CORPUS_READ, Capability.CORPUS_WRITE, Capability.QUERY
 _PROVIDERS, _KEYS = Capability.PROVIDERS_MANAGE, Capability.KEYS_MANAGE
-_TEAMS, _SYSTEM = Capability.TEAMS_MANAGE, Capability.SYSTEM_ADMIN
+_TEAMS, _SYSTEM, _AUDIT = Capability.TEAMS_MANAGE, Capability.SYSTEM_ADMIN, Capability.AUDIT_READ
 
 # Routes any authenticated caller may use, so they need no capability: the account's own session routes,
 # the provider type catalog, and the API documents.
@@ -154,6 +154,9 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("POST", "/v1/teams", _ADMIN, _TEAMS),
     _r("GET", "/v1/teams/{team_id}", _ADMIN, _TEAMS, _path("team_id")),
     _r("PATCH", "/v1/teams/{team_id}", _ADMIN, _TEAMS, _path("team_id")),
+    _r("GET", "/v1/teams/{team_id}/audit", _FULL, _AUDIT, _path("team_id")),
+    _r("GET", "/v1/teams/{team_id}/query-counts", _FULL, _AUDIT, _path("team_id")),
+    _r("GET", "/v1/audit", _ADMIN, _SYSTEM),
     _r("GET", "/v1/ocr-services", _ADMIN, _SYSTEM),
     _r("POST", "/v1/ocr-services/scan", _ADMIN, _SYSTEM),
     _r("GET", "/v1/provider-types", _FULL, None),

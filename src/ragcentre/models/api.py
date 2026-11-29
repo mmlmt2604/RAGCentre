@@ -868,6 +868,28 @@ class Team(ResponseModel):
     created_at: str
 
 
+# ---------- Audit ----------
+
+
+class AuditEvent(ResponseModel):
+    id: int
+    at: str
+    actor_kind: Literal["session", "key", "anonymous"]
+    actor_id: str | None
+    team_id: str | None
+    action: str
+    target_type: str | None
+    target_id: str | None
+    outcome: str
+
+
+class QueryCount(ResponseModel):
+    team_id: str
+    hour: str
+    principal_kind: Literal["session", "key"]
+    count: int
+
+
 # ---------- Accounts and API keys ----------
 
 

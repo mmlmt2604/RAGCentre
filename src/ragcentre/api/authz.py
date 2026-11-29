@@ -256,6 +256,13 @@ def _require(ctx: AppContext, principal: Principal, team_id: str | None, message
     return team_id
 
 
+def require_team(ctx: AppContext, principal: Principal, team_id: str, *, message: str | None = None) -> str:
+    """The team id of a route that names a team in its path, or ``NotFound`` when the team does not exist or the
+    caller has no access to it (the same answer for both)."""
+    exists = ctx.db.scalar("SELECT 1 FROM teams WHERE id = ?", (team_id,)) is not None
+    return _require(ctx, principal, team_id if exists else None, message or f"Team {team_id} was not found.")
+
+
 def require_corpus(ctx: AppContext, principal: Principal, corpus_id: str, *, message: str | None = None) -> str:
     """The corpus's team id, or ``NotFound`` (with ``message``) when the corpus is missing or out of reach."""
     return _require(ctx, principal, team_of_corpus(ctx, corpus_id), message or f"Corpus {corpus_id} was not found.")

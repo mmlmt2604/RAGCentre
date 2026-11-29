@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from ragcentre.api.routers import (
     admin,
+    audit,
     auth,
     corpora,
     documents,
@@ -19,6 +20,7 @@ from ragcentre.api.routers import (
 
 ROUTERS: list[APIRouter] = [
     admin.router,
+    audit.router,
     auth.router,
     keys.router,
     providers.router,
