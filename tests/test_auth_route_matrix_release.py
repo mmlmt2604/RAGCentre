@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 
 from ragcentre.accounts import SESSION_COOKIE
 from ragcentre.api.app import create_app
+from ragcentre.api.policy import ROUTES, Policy
+from ragcentre.api.ui import is_api_path
 from ragcentre.context import AppContext, open_context
 from ragcentre.settings import Settings
 
@@ -143,6 +145,19 @@ def test_every_openapi_operation_is_explicitly_classified() -> None:
         if method in {"get", "post", "put", "patch", "delete", "head", "options"}
     }
     assert operations == PUBLIC | READ | SESSION_ONLY | FULL_ONLY
+
+
+def test_policy_table_classifies_every_route_like_the_oracle() -> None:
+    # The oracle sets above are the expectation; the table is what the guard reads.
+    expected = (
+        {r: {Policy.PUBLIC} for r in PUBLIC}
+        | {r: {Policy.READ} for r in READ}
+        | {r: {Policy.SESSION_ONLY} for r in SESSION_ONLY}
+        | {r: {Policy.FULL, Policy.ADMIN} for r in FULL_ONLY | DOCS}
+    )
+    api_table = {(r.method, r.template): r.policy for r in ROUTES if is_api_path(r.template)}
+    assert set(api_table) == set(expected)
+    assert {route: policy for route, policy in api_table.items() if policy not in expected[route]} == {}
 
 
 @pytest.mark.parametrize(
