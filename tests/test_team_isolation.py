@@ -140,7 +140,9 @@ def make_scene(w: World, slug: str, *, run: bool = True) -> Scene:
     chunk = w.ctx.db.scalar(
         "SELECT k.id FROM chunks k JOIN documents d ON d.id = k.document_id WHERE d.corpus_id = ? LIMIT 1", (corpus,)
     )
-    key = w.ctx.accounts.create_key(f"k-{tag}", "read", team_id=w.teams[slug]["id"])
+    key = w.ctx.accounts.create_key(
+        f"k-{tag}", "read", team_id=w.teams[slug]["id"], created_by_user_id=w.users[f"{slug}_owner"]
+    )
     provider = w.ctx.db.scalar("SELECT id FROM providers WHERE name = 'hash'")
     assert node_run is not None and chunk is not None
     return Scene(
@@ -370,7 +372,7 @@ PRINCIPALS = (
     "key_a_full",
     "key_b_read",
     "key_b_full",
-    "key_legacy",
+    "key_unknown",
     "anonymous",
 )
 
@@ -381,7 +383,7 @@ def expect(who: str, case: Case) -> tuple[int | None, str | None]:
     ``a_and_b`` is a viewer in A and an owner in B; ``admin`` is a platform administrator with no
     membership; ``nobody`` has an account and no team.
     """
-    if who in {"anonymous", "key_legacy"}:
+    if who in {"anonymous", "key_unknown"}:
         return 401, "unauthorized"
     if who.startswith("key_"):
         return _expect_key(who, case)
@@ -420,7 +422,7 @@ def request_for(w: World, who: str, case: Case, scene: Scene) -> Any:
 
 # Providers are not team data yet: a team owner may read the built-in one, so only the callers below
 # are judged for them, and team owners are left to the provider-ownership work.
-PROVIDER_JUDGED = {"admin", "a_editor", "a_viewer", "key_a_read", "key_a_full", "anonymous", "key_legacy"}
+PROVIDER_JUDGED = {"admin", "a_editor", "a_viewer", "key_a_read", "key_a_full", "anonymous", "key_unknown"}
 
 
 def _params() -> list[Any]:
@@ -691,7 +693,7 @@ def test_a_key_with_no_team_is_denied_everywhere(world: World, scenes: dict[str,
         ("POST", f"/v1/corpora/{ids['corpus_id']}/query"),
         ("GET", "/v1/auth/whoami"),
     ):
-        r = world.call("key_legacy", method, path, json={"query": "x"} if method == "POST" else None)
+        r = world.call("key_unknown", method, path, json={"query": "x"} if method == "POST" else None)
         if path == "/v1/auth/whoami":
             assert r.json() == {"scope": "none", "kind": "none"}, r.text
         else:

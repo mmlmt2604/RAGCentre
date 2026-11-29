@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from ragcentre.accounts import SESSION_COOKIE
 from ragcentre.context import AppContext
-from ragcentre.hashing import new_id, sha256_text
+from ragcentre.hashing import new_id
 from ragcentre.teams import create_team
 from ragcentre.timeutil import now_iso
 
@@ -77,18 +77,9 @@ def login(ctx: AppContext, user_id: str, name: str) -> Credential:
     return Credential(name, {"Cookie": f"{SESSION_COOKIE}={token}"}, csrf)
 
 
-def mint_key(ctx: AppContext, name: str, scope: str, team_id: str | None, user_id: str | None = None) -> Credential:
-    """A key for ``team_id``. ``None`` makes one tied to no team, the way keys were before teams: it is
-    inserted directly, because the service refuses to create one."""
-    if team_id is not None:
-        secret = ctx.accounts.create_key(name, scope, team_id=team_id, created_by_user_id=user_id)["key"]
-    else:
-        secret = f"legacy-{new_id()}"
-        ctx.db.execute(
-            "INSERT INTO api_keys (id, name, scope, token_hash, team_id, created_by_user_id, created_at) "
-            "VALUES (?, ?, ?, ?, NULL, NULL, ?)",
-            (new_id(), name, scope, sha256_text(secret), now_iso()),
-        )
+def mint_key(ctx: AppContext, name: str, scope: str, team_id: str, user_id: str) -> Credential:
+    """A real key with a team and a creator."""
+    secret = ctx.accounts.create_key(name, scope, team_id=team_id, created_by_user_id=user_id)["key"]
     return Credential(name, {"Authorization": f"Bearer {secret}"})
 
 
@@ -134,8 +125,10 @@ def build_world(ctx: AppContext, client: TestClient) -> World:
         world.creds[name] = login(ctx, user_id, name)
     for slug in ("a", "b"):
         for scope in ("read", "full"):
-            world.creds[f"key_{slug}_{scope}"] = mint_key(ctx, f"{slug}-{scope}", scope, teams[slug]["id"])
-    world.creds["key_legacy"] = mint_key(ctx, "legacy", "full", None)
+            world.creds[f"key_{slug}_{scope}"] = mint_key(
+                ctx, f"{slug}-{scope}", scope, teams[slug]["id"], users[f"{slug}_owner"]
+            )
+    world.creds["key_unknown"] = Credential("unknown", {"Authorization": "Bearer unknown-key"})
     world.creds["anonymous"] = Credential("anonymous", {})
     return world
 

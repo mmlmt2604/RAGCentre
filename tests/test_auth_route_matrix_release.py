@@ -126,8 +126,12 @@ def guarded(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[AppConte
     try:
         user = ctx.accounts.create_account("release-matrix", "", "release-matrix-password", team_name="main")
         session, _ = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
-        read = ctx.accounts.create_key("matrix-read", "read", team_id=first_team(ctx))["key"]
-        full = ctx.accounts.create_key("matrix-full", "full", team_id=first_team(ctx))["key"]
+        read = ctx.accounts.create_key(
+            "matrix-read", "read", team_id=first_team(ctx), created_by_user_id=ctx.accounts.account()["id"]
+        )["key"]
+        full = ctx.accounts.create_key(
+            "matrix-full", "full", team_id=first_team(ctx), created_by_user_id=ctx.accounts.account()["id"]
+        )["key"]
         yield ctx, {"session": session, "read": read, "full": full}
     finally:
         ctx.close()

@@ -71,7 +71,9 @@ def test_split_statements_handles_comments() -> None:
 def test_bearer_key(tmp_path: Path) -> None:
     ctx = open_context(Settings(data_dir=tmp_path))
     ctx.accounts.create_account("scaffold-user", "", "correct-horse-battery-staple", team_name="main")
-    key = ctx.accounts.create_key("scaffold", "full", team_id=first_team(ctx))["key"]
+    key = ctx.accounts.create_key(
+        "scaffold", "full", team_id=first_team(ctx), created_by_user_id=ctx.accounts.account()["id"]
+    )["key"]
     try:
         with TestClient(create_app(ctx)) as c:
             assert c.get("/v1/health").status_code == 200

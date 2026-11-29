@@ -56,7 +56,9 @@ def test_session_issuance_rechecks_verified_account(ctx: AppContext, change: str
 def test_recovery_persists_for_independently_reopened_context(ctx: AppContext) -> None:
     user = ctx.accounts.create_account("race-user", "", PASSWORD, team_name="main")
     old_token, _ = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
-    key = ctx.accounts.create_key("surviving-recovery", "read", team_id=first_team(ctx))["key"]
+    key = ctx.accounts.create_key(
+        "surviving-recovery", "read", team_id=first_team(ctx), created_by_user_id=ctx.accounts.account()["id"]
+    )["key"]
     ctx.accounts.reset_password(user["id"], RECOVERED)
     reopened = open_context(ctx.settings)
     try:

@@ -88,11 +88,16 @@ def resolve_principal(ctx: AppContext, headers: Headers) -> Principal:
         scheme, _, supplied = auth.partition(" ")
         if scheme.lower() == "bearer" and supplied.strip():
             key = ctx.accounts.key_for(supplied.strip())
-            # A key tied to no team (minted before keys had teams) has no usable principal.
-            if key is not None and key["team_id"] is not None:
-                return Principal(
-                    kind="key", scope=READ if key["scope"] == READ else FULL, key_id=key["id"], team_id=key["team_id"]
+            if key is not None:
+                principal = Principal(
+                    kind="key",
+                    scope=READ if key["scope"] == READ else FULL,
+                    key_id=key["id"],
+                    team_id=key["team_id"],
+                    user_id=key["created_by_user_id"],
                 )
+                principal.request_cache["key"] = key
+                return principal
         # An invalid bearer is anonymous; it must not fall back to a cookie.
         return anonymous()
     token = _session_token(headers)

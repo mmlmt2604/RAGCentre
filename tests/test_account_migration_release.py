@@ -135,7 +135,9 @@ def test_backup_restore_preserves_account_keys_and_sessions(tmp_path: Path) -> N
     try:
         user = source.accounts.create_account("restore-user", "Restore User", password, team_name="main")
         token, csrf = source.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
-        key = source.accounts.create_key("restore-key", "read", team_id=first_team(source))
+        key = source.accounts.create_key(
+            "restore-key", "read", team_id=first_team(source), created_by_user_id=source.accounts.account()["id"]
+        )
         with source.db.connection() as conn, sqlite3.connect(backup) as target:
             conn.backup(target)
     finally:

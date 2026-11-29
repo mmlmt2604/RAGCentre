@@ -34,7 +34,9 @@ def _secured(path: Path, **settings: Any) -> tuple[AppContext, dict[str, str]]:
     """A context with an account, so the guard is on, and the headers of a full API key."""
     ctx = open_context(Settings(data_dir=path, **settings))
     ctx.accounts.create_account("guard-user", "", PASSWORD, team_name="main")
-    return ctx, {"Authorization": f"Bearer {ctx.accounts.create_key('guard', 'full', team_id=first_team(ctx))['key']}"}
+    return ctx, {
+        "Authorization": f"Bearer {ctx.accounts.create_key('guard', 'full', team_id=first_team(ctx), created_by_user_id=ctx.accounts.account()['id'])['key']}"
+    }
 
 
 @pytest.mark.parametrize("mode", ["direct", "root_path", "mount"])

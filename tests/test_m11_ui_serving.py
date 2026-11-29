@@ -77,7 +77,12 @@ def test_traversal_is_refused(client: TestClient, ui_dir: Path) -> None:
 
 def test_ui_is_not_behind_a_credential_but_the_api_is(tmp_path: Path, ui_dir: Path) -> None:
     for c in _client(tmp_path, ui_dir, account=True):
-        key = c.app.state.ctx.accounts.create_key("ui", "full", team_id=first_team(c.app.state.ctx))["key"]
+        key = c.app.state.ctx.accounts.create_key(
+            "ui",
+            "full",
+            team_id=first_team(c.app.state.ctx),
+            created_by_user_id=c.app.state.ctx.accounts.account()["id"],
+        )["key"]
         assert c.get("/").text == INDEX
         assert c.get("/corpora/abc/query").text == INDEX
         assert c.get("/v1/corpora").status_code == 401

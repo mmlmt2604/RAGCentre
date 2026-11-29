@@ -359,7 +359,7 @@ def test_populated_fetch_permissions(ctx: AppContext, client: TestClient, indexe
     headers = {}
     if credential in ("read", "full"):
         headers = {
-            "Authorization": f"Bearer {ctx.accounts.create_key('agent-' + credential, credential, team_id=first_team(ctx))['key']}"
+            "Authorization": f"Bearer {ctx.accounts.create_key('agent-' + credential, credential, team_id=first_team(ctx), created_by_user_id=ctx.accounts.account()['id'])['key']}"
         }
     elif credential == "invalid":
         headers = {"Authorization": "Bearer invalid"}

@@ -88,7 +88,7 @@ def test_unauthenticated_missing_and_allowed_calls_write_no_denied_row(audit_wor
     corpus = scene.ids["corpus_id"]
     before = mark(w)
     assert w.call("anonymous", "GET", f"/v1/corpora/{corpus}").status_code == 401
-    assert w.call("key_legacy", "GET", f"/v1/corpora/{corpus}").status_code == 401
+    assert w.call("key_unknown", "GET", f"/v1/corpora/{corpus}").status_code == 401
     assert w.client.get(f"/v1/corpora/{corpus}", headers={"Authorization": "Bearer made-up"}).status_code == 401
     assert w.call("a_owner", "GET", f"/v1/corpora/{new_id()}").status_code == 404  # missing, not refused
     assert w.call("a_owner", "GET", f"/v1/corpora/{corpus}").status_code == 200

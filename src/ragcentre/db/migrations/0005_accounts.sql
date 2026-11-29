@@ -1,7 +1,8 @@
 -- Accounts, browser sessions, named API keys, team memberships and the audit log.
 -- `users.is_platform_admin` has no default: every insert says explicitly whether the user is an administrator.
 -- Platform administrators hold no memberships; they reach every team through the capability map.
--- `api_keys.team_id` is NULL only for a key minted before keys were tied to a team; such a key is refused everywhere.
+-- Every API key belongs to one team, was made by one user and expires. What a key may do is the narrower of its scope
+-- and its creator's current role in the team, read on each request; revoking a key deletes its row.
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL UNIQUE,
@@ -54,12 +55,14 @@ CREATE TABLE api_keys (
   name TEXT NOT NULL,
   scope TEXT NOT NULL CHECK (scope IN ('read', 'full')),
   token_hash TEXT NOT NULL UNIQUE,
-  team_id TEXT REFERENCES teams(id),
-  created_by_user_id TEXT REFERENCES users(id),
+  team_id TEXT NOT NULL REFERENCES teams(id),
+  created_by_user_id TEXT NOT NULL REFERENCES users(id),
+  expires_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
   last_used_at TEXT
 );
 CREATE INDEX api_keys_team ON api_keys (team_id);
+CREATE INDEX api_keys_creator ON api_keys (created_by_user_id);
 
 -- A user's role in a team. A user may hold one row per source (a local grant and an IdP grant); the effective
 -- role is the highest across sources.

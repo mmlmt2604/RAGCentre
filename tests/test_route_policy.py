@@ -140,8 +140,12 @@ def ctx_with_account(tmp_path: Path) -> Iterator[tuple[AppContext, dict[str, str
             ctx,
             {
                 "session": session,
-                "full": ctx.accounts.create_key("ws-full", "full", team_id=first_team(ctx))["key"],
-                "read": ctx.accounts.create_key("ws-read", "read", team_id=first_team(ctx))["key"],
+                "full": ctx.accounts.create_key(
+                    "ws-full", "full", team_id=first_team(ctx), created_by_user_id=ctx.accounts.account()["id"]
+                )["key"],
+                "read": ctx.accounts.create_key(
+                    "ws-read", "read", team_id=first_team(ctx), created_by_user_id=ctx.accounts.account()["id"]
+                )["key"],
             },
         )
     finally:

@@ -55,8 +55,8 @@ def backend(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]
     ctx = open_context(Settings(data_dir=path, workers=0, discovery_urls="off"))
     user = ctx.accounts.create_account("contract-user", "", "contract-release-password", team_name="main")
     team_id = str(ctx.db.scalar("SELECT id FROM teams"))
-    read = ctx.accounts.create_key("contract-read", "read", team_id=team_id)
-    full = ctx.accounts.create_key("contract-full", "full", team_id=team_id)
+    read = ctx.accounts.create_key("contract-read", "read", team_id=team_id, created_by_user_id=user["id"])
+    full = ctx.accounts.create_key("contract-full", "full", team_id=team_id, created_by_user_id=user["id"])
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     url = f"http://127.0.0.1:{listener.getsockname()[1]}"
@@ -200,7 +200,10 @@ async def test_real_backend_supports_chunk_fetch(backend: dict[str, Any]) -> Non
 
 async def test_revoked_key_fails_next_backend_read(backend: dict[str, Any]) -> None:
     key = backend["ctx"].accounts.create_key(
-        "revocation-contract", "read", team_id=str(backend["ctx"].db.scalar("SELECT id FROM teams"))
+        "revocation-contract",
+        "read",
+        team_id=str(backend["ctx"].db.scalar("SELECT id FROM teams")),
+        created_by_user_id=backend["ctx"].accounts.account()["id"],
     )
     api = RagcentreApi(backend["url"], key["key"])
     try:
@@ -266,7 +269,10 @@ async def test_real_tool_output_budget(backend: dict[str, Any]) -> None:
 
 async def test_real_tools_fail_after_revocation(backend: dict[str, Any]) -> None:
     key = backend["ctx"].accounts.create_key(
-        "tool-revocation-contract", "read", team_id=str(backend["ctx"].db.scalar("SELECT id FROM teams"))
+        "tool-revocation-contract",
+        "read",
+        team_id=str(backend["ctx"].db.scalar("SELECT id FROM teams")),
+        created_by_user_id=backend["ctx"].accounts.account()["id"],
     )
     async with tools(backend, token=key["key"]) as client:
         assert not (await client.call_tool("search", {"query": "warranty"})).is_error

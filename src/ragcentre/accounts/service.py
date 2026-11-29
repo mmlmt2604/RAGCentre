@@ -22,10 +22,11 @@ from ragcentre.accounts.passwords import (
     validate_username,
     verify_password,
 )
-from ragcentre.errors import Conflict, InvalidCredentials, NotFound, SetupLinkExpired, ValidationFailed
+from ragcentre.api.capabilities import highest_role
+from ragcentre.errors import Conflict, Forbidden, InvalidCredentials, NotFound, SetupLinkExpired, ValidationFailed
 from ragcentre.hashing import new_id, sha256_text
 from ragcentre.teams import ROLES, clean_name, ensure_team, find_team, revoke_keys_of_user, slugify
-from ragcentre.timeutil import after, iso, now_iso
+from ragcentre.timeutil import after, iso, now_iso, parse_iso
 
 if TYPE_CHECKING:
     from ragcentre.context import AppContext
@@ -529,34 +530,71 @@ class Accounts:
     # ---- API keys ------------------------------------------------------------------------------
 
     def create_key(
-        self, name: str, scope: str, *, team_id: str, created_by_user_id: str | None = None
+        self,
+        name: str,
+        scope: str,
+        *,
+        team_id: str,
+        created_by_user_id: str,
+        expires_at: str | None = None,
     ) -> dict[str, Any]:
-        """Mint a key pinned to a team. Every key belongs to a team; one without is refused everywhere."""
+        """Mint a personal key. Check its creator under the same write lock as the insert, so disabling or
+        removing the creator cannot race a new key past revocation."""
         name = name.strip()
         if not name:
             raise ValidationFailed("Give the key a name.")
         if scope not in ("read", "full"):
             raise ValidationFailed("Key scope must be 'read' or 'full'.")
-        secret = secrets.token_urlsafe(32)
-        key_id = new_id()
-        now = now_iso()
+        start = timeutil.utcnow()
+        try:
+            expiry = parse_iso(expires_at) if expires_at is not None else parse_iso(after(90 * 86400, start))
+            if expiry.tzinfo is None:
+                raise ValueError("timezone required")
+        except (ValueError, TypeError):
+            raise ValidationFailed("Key expiry must be an ISO-8601 timestamp with a timezone.") from None
+        if not start < expiry <= parse_iso(after(365 * 86400, start)):
+            raise ValidationFailed("Key expiry must be in the future and no more than 365 days away.")
+        secret, key_id, now = secrets.token_urlsafe(32), new_id(), iso(start)
         with self.ctx.db.write() as conn:
+            user = conn.execute(
+                "SELECT status, is_platform_admin FROM users WHERE id = ?", (created_by_user_id,)
+            ).fetchone()
+            roles = [
+                r[0]
+                for r in conn.execute(
+                    "SELECT role FROM team_memberships WHERE team_id = ? AND user_id = ?", (team_id, created_by_user_id)
+                )
+            ]
+            role = highest_role(roles)
+            if user is None or user["status"] != "active" or (not user["is_platform_admin"] and role is None):
+                raise Forbidden("Only active members or platform administrators can create a key for this team.")
+            if not user["is_platform_admin"] and role == "viewer" and scope == "full":
+                raise Forbidden("You are a viewer in this team. Viewers can create read keys only.")
             conn.execute(
-                "INSERT INTO api_keys (id, name, scope, token_hash, team_id, created_by_user_id, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (key_id, name, scope, sha256_text(secret), team_id, created_by_user_id, now),
+                "INSERT INTO api_keys (id, name, scope, token_hash, team_id, created_by_user_id, expires_at, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (key_id, name, scope, sha256_text(secret), team_id, created_by_user_id, iso(expiry), now),
             )
-        return {"id": key_id, "name": name, "scope": scope, "key": secret, "created_at": now, "last_used_at": None}
+        result = self.get_key(key_id)
+        assert result is not None
+        return {**result, "key": secret}
 
-    def list_keys(self, team_id: str) -> list[dict[str, Any]]:
-        rows = self.ctx.db.all(
-            "SELECT id, name, scope, created_at, last_used_at FROM api_keys WHERE team_id = ? ORDER BY rowid",
-            (team_id,),
-        )
-        return [dict(r) for r in rows]
+    def list_keys(self, team_id: str, *, creator_id: str | None = None) -> list[dict[str, Any]]:
+        where = "k.team_id = ?"
+        params: tuple[str, ...] = (team_id,)
+        if creator_id is not None:
+            where += " AND k.created_by_user_id = ?"
+            params += (creator_id,)
+        return [dict(r) for r in self.ctx.db.all(self._KEY_INFO + f" WHERE {where} ORDER BY k.rowid", params)]
+
+    _KEY_INFO = (
+        "SELECT k.id, k.name, k.scope, k.team_id, t.name AS team_name, t.slug AS team_slug, "
+        "k.created_by_user_id, u.username AS creator_username, k.expires_at, k.created_at, k.last_used_at "
+        "FROM api_keys k JOIN teams t ON t.id = k.team_id JOIN users u ON u.id = k.created_by_user_id"
+    )
 
     def get_key(self, key_id: str) -> dict[str, Any] | None:
-        row = self.ctx.db.one("SELECT id, name, scope, team_id FROM api_keys WHERE id = ?", (key_id,))
+        row = self.ctx.db.one(self._KEY_INFO + " WHERE k.id = ?", (key_id,))
         return dict(row) if row is not None else None
 
     def revoke_key(self, key_id: str) -> bool:
@@ -566,14 +604,28 @@ class Accounts:
 
     def key_for(self, secret: str) -> dict[str, Any] | None:
         row = self.ctx.db.one(
-            "SELECT k.id, k.scope, k.team_id FROM api_keys k LEFT JOIN users u ON u.id = k.created_by_user_id "
-            "WHERE k.token_hash = ? AND (u.id IS NULL OR u.status = 'active')",
-            (sha256_text(secret),),
+            "SELECT k.id, k.name, k.scope, k.team_id, k.created_by_user_id, k.expires_at, u.is_platform_admin "
+            "FROM api_keys k JOIN users u ON u.id = k.created_by_user_id "
+            "WHERE k.token_hash = ? AND k.expires_at > ? AND u.status = 'active'",
+            (sha256_text(secret), now_iso()),
         )
         if row is None:
             return None
+        role = (
+            "platform_admin"
+            if row["is_platform_admin"]
+            else highest_role(
+                r["role"]
+                for r in self.ctx.db.all(
+                    "SELECT role FROM team_memberships WHERE team_id = ? AND user_id = ?",
+                    (row["team_id"], row["created_by_user_id"]),
+                )
+            )
+        )
+        if role is None:
+            return None
         self._touch_key(row["id"])
-        return {"id": row["id"], "scope": row["scope"], "team_id": row["team_id"]}
+        return {**dict(row), "role_cap": role}
 
     def _touch_key(self, key_id: str) -> None:
         """Record use at most once a minute, so a busy key doesn't write on every request."""

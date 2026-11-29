@@ -138,7 +138,9 @@ def access_in(ctx: AppContext, principal: Principal, team_id: str) -> Access | N
             return None
         return Access(team_id, member["team_slug"], member["status"], member["role"], ROLE_CAPABILITIES[member["role"]])
     if principal.kind == "key":
-        capabilities = KEY_CAPABILITIES[principal.scope] if team_id == principal.team_id else None
+        role = principal.request_cache["key"]["role_cap"]
+        cap = PLATFORM_ADMIN if role == "platform_admin" else ROLE_CAPABILITIES[role]
+        capabilities = KEY_CAPABILITIES[principal.scope] & cap if team_id == principal.team_id else None
     else:  # an administrator, or first-run access
         capabilities = PLATFORM_ADMIN if principal.platform_admin or _is_open(ctx, principal) else None
     team = _team_row(ctx, principal, team_id) if capabilities is not None else None
@@ -172,8 +174,8 @@ def teams_with(ctx: AppContext, principal: Principal, capability: Capability) ->
             if m["status"] == "active" and capability in ROLE_CAPABILITIES[m["role"]]
         ]
     if principal.kind == "key":
-        ok = principal.team_id is not None and capability in KEY_CAPABILITIES[principal.scope]
-        return [principal.team_id] if ok and principal.team_id is not None else []
+        access = access_in(ctx, principal, principal.team_id) if principal.team_id is not None else None
+        return [access.team_id] if access and access.status == "active" and capability in access.capabilities else []
     return None if principal.platform_admin or _is_open(ctx, principal) else []
 
 

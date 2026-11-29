@@ -26,7 +26,9 @@ def populated(ctx: AppContext, client: TestClient) -> dict[str, Any]:
     ctx.db.execute("UPDATE corpora SET active_pipeline_id = ? WHERE id = ?", (pid, cid))
     user = ctx.accounts.create_account("read-control", "", "read-control-password", team_name="main")
     token, csrf = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
-    key = ctx.accounts.create_key("populated-read", "read", team_id=first_team(ctx))
+    key = ctx.accounts.create_key(
+        "populated-read", "read", team_id=first_team(ctx), created_by_user_id=ctx.accounts.account()["id"]
+    )
     return {"corpus": cid, "document": doc["id"], "pipeline": pid, "token": token, "csrf": csrf, "key": key["key"]}
 
 

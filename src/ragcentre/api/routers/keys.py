@@ -32,6 +32,7 @@ def create_key(
     principal: Principal = Depends(get_principal),
 ) -> api.ApiKeyCreated:
     """Mint a key pinned to the team the request is addressed to."""
+    assert principal.user_id is not None
     created = ctx.accounts.create_key(body.name, body.scope, team_id=team["id"], created_by_user_id=principal.user_id)
     audit.record(
         ctx,
