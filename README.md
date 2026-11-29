@@ -196,7 +196,7 @@ Run `ragcentre COMMAND --help` for details.
 | `RAGCENTRE_ALLOW_REMOTE_SETUP` | unset | Allow first-run account setup in the browser on a non-loopback bind |
 | `RAGCENTRE_SECRET_KEY` | unset | Fernet key for storing provider secrets; without it only environment-variable references are allowed |
 | `RAGCENTRE_SECRET_ENV_PREFIXES` | `RAGCENTRE_PROVIDER_` | Comma-separated prefixes allowed for provider secret references |
-| `RAGCENTRE_EGRESS_ALLOW` | unset | Optional comma-separated provider hostnames, IP addresses or CIDRs |
+| `RAGCENTRE_EGRESS_ALLOW` | unset | Platform-controlled comma-separated provider hostnames, IP addresses or CIDRs; when set, destinations must match |
 | `RAGCENTRE_MAX_UPLOAD_MB` | `200` | Request body size limit, including multipart overhead |
 | `RAGCENTRE_MAX_ATTEMPTS` | `5` | Attempts before a retryable failure becomes permanent |
 | `RAGCENTRE_LOG_LEVEL` | `INFO` | JSON logs on standard error |
@@ -242,7 +242,7 @@ or one more than 365 days away is rejected.
 
 A read key reads and queries. A full key can also change corpora, documents, pipelines and evaluations.
 Every request caps these permissions at the creator's current role in the team, so demotion applies at once.
-Keys cannot manage providers, members or other keys. Members list and revoke their own keys at `GET /v1/keys`
+Keys cannot read or manage providers, manage members or manage other keys. Members list and revoke their own keys at `GET /v1/keys`
 and `DELETE /v1/keys/{id}`. Owners and platform administrators see and revoke every key in the team.
 Creation and list responses include the team name and slug, creator and expiry. The secret is shown only
 at creation. Audit rows retain the key's creator id and scope after revocation, never its secret or hash.
@@ -261,6 +261,31 @@ each further attempt from that client waits 1 to 5 seconds. Nobody is locked out
 another address is not delayed by someone else's guesses. Behind a reverse proxy list its address in
 `RAGCENTRE_TRUSTED_PROXIES`, or every visitor shares the proxy's address.
 
+## Providers in a team
+
+Owners create and manage providers for the active team. Signed-in viewers and editors can list and select
+available providers. Pipeline planning and execution use the corpus's team, including when a platform
+administrator submits the request: a team can use its own providers, `builtin-text`, and shared providers
+explicitly enabled for it. Different teams can reuse a provider name; a duplicate name within a team's
+available providers is refused.
+
+Platform administrators publish shared providers with `POST /v1/shared-providers` and list them with
+`GET /v1/shared-providers`. `PUT /v1/providers/{provider_id}/teams/{team_id}` enables a shared provider for a
+team; `DELETE` on the same path revokes access. Revocation is checked before runtime work and cached results.
+Administrators edit shared configuration and secrets through the provider management routes. Team owners
+cannot change shared providers.
+
+Teams receive only `id`, `name`, `kind`, `type`, `model`, `shared`, `dimensions`, `capabilities`, and
+`options_schema` for a shared provider. The UI displays “Managed by your platform administrator”. Shared
+summaries exclude endpoints, configuration, fingerprints, secrets, and environment variable names. A team's
+connection test returns a pass/fail result and one outcome class: `unreachable`, `rejected_credentials`, or
+`other`, with a generic message. Successful checks use `other`; upstream messages and service details are
+reserved for platform administrators.
+
+Team-owned `sqlite_vec` and local Chroma providers receive a path under
+`<data dir>/stores/<team_id>/<provider_name>`. Omit `path` when creating them; a caller-supplied alternative
+path is refused.
+
 ## Security upgrade
 
 Back up the data directory before opening it with schema version 3. To roll back to an older
@@ -270,13 +295,17 @@ binary, restore that backup.
   provider's destination and clears it when the destination changes. Use environment variables
   such as `RAGCENTRE_PROVIDER_OPENAI_API_KEY`, or configure dedicated prefixes for your deployment.
   The API token and encryption key cannot be referenced as provider secrets.
-- The built-in HTTP transport blocks link-local and known cloud metadata addresses at connect time
-  and disables redirects and environment proxies. SDK-backed stores are subject to configuration
-  checks for explicit endpoints. Enforce the same restrictions with network egress controls for
-  SDK-resolved endpoints and OCR services that make their own upstream connections.
-- Use relative local store paths under `<data dir>/stores/`. Move existing stores configured
-  with a path into that directory and update the provider configuration. Existing stores in the
-  default locations are recognized automatically.
+- The built-in HTTP transport checks the resolved destination immediately before connecting, blocks
+  private, loopback and CGNAT addresses by default, and disables redirects and environment proxies.
+  Platform administrators can allow an internal service with `RAGCENTRE_EGRESS_ALLOW`; link-local and
+  known cloud metadata addresses remain blocked. A nonempty allowlist also restricts public destinations.
+  Native SDK-backed stores currently have configuration checks for explicit endpoints but do not enforce
+  this policy on every connection, reconnect or discovered endpoint. This remains an unresolved security
+  limitation for remote Qdrant, pgvector, Chroma, LanceDB, Redis, Weaviate, Elasticsearch, OpenSearch,
+  Milvus, Pinecone and MongoDB. Network egress controls are required to constrain those SDKs and OCR
+  services that make their own upstream connections.
+- Local store paths must stay under `<data dir>/stores/`. Team-owned `sqlite_vec` and local Chroma paths
+  are assigned automatically as described above.
 - Run `ragcentre rebuild-broken-indexes` against the data directory if an index is flagged with a
   legacy name collision. Start the ingestion workers to repopulate it. Old vector collections are
   left for retirement by the store administrator after verifying the rebuild.

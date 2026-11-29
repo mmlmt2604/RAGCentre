@@ -31,7 +31,8 @@ BLOCKED = [
 
 
 @pytest.mark.parametrize("address", BLOCKED)
-def test_literal_and_dns_destinations_are_blocked(address: str, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("literal", [False, True], ids=["dns", "literal"])
+def test_literal_and_dns_destinations_are_blocked(address: str, literal: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
@@ -39,10 +40,12 @@ def test_literal_and_dns_destinations_are_blocked(address: str, monkeypatch: pyt
             (socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 80))
         ],
     )
+    host = f"[{address}]" if ":" in address else address
+    url = f"http://{host}" if literal else "http://provider.test"
     with pytest.raises(ValidationFailed, match="Ask a platform administrator"):
-        validate_destination({"base_url": "http://provider.test"}, ())
-    with checked_http_client() as client, pytest.raises(httpx.ConnectError):
-        client.get("http://provider.test", timeout=0.1)
+        validate_destination({"base_url": url}, ())
+    with checked_http_client() as client, pytest.raises(httpx.ConnectError, match="blocked"):
+        client.get(url, timeout=0.1)
 
 
 def test_dns_rebinding_is_checked_on_the_real_adapter_connect(ctx, monkeypatch: pytest.MonkeyPatch) -> None:
