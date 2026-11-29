@@ -23,7 +23,15 @@ from ragcentre.accounts.passwords import (
     verify_password,
 )
 from ragcentre.api.capabilities import highest_role
-from ragcentre.errors import Conflict, Forbidden, InvalidCredentials, NotFound, SetupLinkExpired, ValidationFailed
+from ragcentre.errors import (
+    Conflict,
+    Forbidden,
+    InvalidCredentials,
+    NotFound,
+    SetupLinkExpired,
+    TeamArchived,
+    ValidationFailed,
+)
 from ragcentre.hashing import new_id, sha256_text
 from ragcentre.teams import ROLES, clean_name, ensure_team, find_team, revoke_keys_of_user, slugify
 from ragcentre.timeutil import after, iso, now_iso, parse_iso
@@ -570,13 +578,17 @@ class Accounts:
                 raise Forbidden("Only active members or platform administrators can create a key for this team.")
             if not user["is_platform_admin"] and role == "viewer" and scope == "full":
                 raise Forbidden("You are a viewer in this team. Viewers can create read keys only.")
+            team = conn.execute("SELECT status FROM teams WHERE id = ?", (team_id,)).fetchone()
+            if team is None:
+                raise NotFound(f"Team {team_id} was not found.")
+            if team["status"] != "active":
+                raise TeamArchived("This team is archived. A platform administrator can unarchive it.")
             conn.execute(
                 "INSERT INTO api_keys (id, name, scope, token_hash, team_id, created_by_user_id, expires_at, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (key_id, name, scope, sha256_text(secret), team_id, created_by_user_id, iso(expiry), now),
             )
-        result = self.get_key(key_id)
-        assert result is not None
+            result = dict(conn.execute(self._KEY_INFO + " WHERE k.id = ?", (key_id,)).fetchone())
         return {**result, "key": secret}
 
     def list_keys(self, team_id: str, *, creator_id: str | None = None) -> list[dict[str, Any]]:

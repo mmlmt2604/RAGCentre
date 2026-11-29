@@ -48,6 +48,7 @@ class Client:
         headers = {"User-Agent": "ragcentre-cli"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        team = team if team is not None else os.environ.get("RAGCENTRE_TEAM")
         if team:
             headers[TEAM_HEADER] = team
         self.team = team or None
@@ -130,7 +131,12 @@ class Client:
                     raise
         return _pick("corpus", ref, list(self.paginate("/corpora")))
 
+    def whoami(self) -> dict[str, Any]:
+        identity: dict[str, Any] = self.get("/auth/whoami")
+        return identity
+
     def teams(self) -> list[dict[str, Any]]:
+        """The caller's teams. A key lists only its pinned team."""
         return list(self.paginate("/teams"))
 
     def pipeline(self, ref: str, corpus_id: str | None = None) -> dict[str, Any]:

@@ -1077,6 +1077,35 @@ def eval_show(run_id: Annotated[str, typer.Argument(help="Evaluation run id.")])
     _emit(run, lambda: _print_run(run))
 
 
+@app.command("whoami")
+def whoami() -> None:
+    """Show your identity, team and effective key permissions."""
+    with _api() as api:
+        identity = api.whoami()
+
+    def human() -> None:
+        if identity["kind"] == "none":
+            typer.echo("Not authenticated. Set RAGCENTRE_API_KEY to a team key.")
+            return
+        if identity.get("team_id"):
+            typer.echo(f"Team {identity['team_name']} ({identity['team_slug']}, {identity['team_id']})")
+        if identity["kind"] == "key":
+            typer.echo(f"Key {identity['key_name']} ({identity['key_id']})")
+            typer.echo(
+                f"Scope {identity['scope']}, effective {identity['effective_scope']} "
+                f"(creator role {identity['role_cap']})"
+            )
+            typer.echo(f"Expires {identity['expires_at']}")
+        else:
+            user = identity["user"]
+            typer.echo(f"User {user['username']} ({user['id']})")
+            if user["is_platform_admin"]:
+                typer.echo("Platform administrator")
+            _table(["TEAM", "NAME", "ROLE"], [[m["team_slug"], m["team_name"], m["role"]] for m in user["memberships"]])
+
+    _emit(identity, human)
+
+
 # ---- teams -------------------------------------------------------------------------------------
 
 
@@ -1195,6 +1224,64 @@ def account_create_user(
         ctx.close()
     typer.echo(f"Created user {user['username']} ({user['id']}).")
     _print_setup_link(link)
+
+
+@account_app.command("create-key")
+def account_create_key(
+    creator: Annotated[str, typer.Option("--creator", help="Username of the key's creator.")],
+    name: Annotated[str | None, typer.Argument(help="Key name (default <team-slug>-cli).")] = None,
+    scope: Annotated[str, typer.Option("--scope", help="read or full, capped at the creator's team role.")] = "read",
+    team: Annotated[
+        str | None, typer.Option("--team", help="Team id or slug (or global --team / RAGCENTRE_TEAM).")
+    ] = None,
+    expires_at: Annotated[
+        str | None, typer.Option("--expires-at", help="ISO-8601 time with timezone. Default 90 days, maximum 365 days.")
+    ] = None,
+) -> None:
+    """Mint a team key in the local data directory and show its secret once. Requires access to the server's files."""
+    from ragcentre import audit
+    from ragcentre.audit import Action, Actor, KeyDetails, Target, TargetType
+    from ragcentre.context import open_context
+    from ragcentre.errors import RagError
+
+    selector = team or state.team
+    if not selector:
+        _fail("Choose a team with --team or RAGCENTRE_TEAM.")
+    ctx = open_context(_settings())
+    try:
+        found = ctx.accounts.team_ref(selector)
+        if found is None:
+            _fail(f"No team {selector!r} exists.")
+        user = ctx.accounts.user_by_name(creator)
+        if user is None:
+            _fail(f"No user named {creator!r} exists.")
+        key = ctx.accounts.create_key(
+            name or f"{found['slug']}-cli",
+            scope,
+            team_id=found["id"],
+            created_by_user_id=user["id"],
+            expires_at=expires_at,
+        )
+        audit.record(
+            ctx,
+            Actor.anonymous(),
+            Action.KEY_CREATE,
+            team_id=found["id"],
+            target=Target(TargetType.KEY, key["id"]),
+            key_details=KeyDetails(user["id"], key["scope"]),
+        )
+    except RagError as exc:
+        _fail(str(exc))
+    finally:
+        ctx.close()
+
+    def human() -> None:
+        typer.echo(f"Created key {key['name']} for team {key['team_name']} ({key['team_slug']}).")
+        typer.echo(f"Creator {key['creator_username']}, scope {key['scope']}, expires {key['expires_at']}.")
+        typer.echo("Key (shown once):")
+        typer.echo(key["key"])
+
+    _emit(key, human)
 
 
 @account_app.command("setup-link")
