@@ -46,7 +46,7 @@ def test_provider_secret_follows_destination_and_active_lease(
 def test_provider_validates_environment_references_and_store_paths(ctx: AppContext, client: TestClient) -> None:
     provider = ctx.providers.create("scoped", "embedder", "openai_compatible", {"base_url": EMBEDDER_URL, "model": "m"})
     path = f"/v1/providers/{provider.id}/secrets/api_key"
-    assert client.put(path, json={"env": "RAGCENTRE_API_TOKEN"}).status_code == 422
+    assert client.put(path, json={"env": "RAGCENTRE_API_KEY"}).status_code == 422
 
     stores = ctx.settings.data_dir / "stores"
     stores.mkdir()

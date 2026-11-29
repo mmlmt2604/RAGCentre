@@ -20,7 +20,7 @@ from starlette.datastructures import Headers
 from ragcentre.accounts import SESSION_COOKIE
 from ragcentre.context import AppContext
 
-Kind = Literal["session", "key", "admin_token", "none"]
+Kind = Literal["session", "key", "none"]
 Scope = Literal["full", "read", "none"]
 
 FULL: Final = "full"
@@ -73,13 +73,10 @@ def _session_token(headers: Headers) -> str | None:
 def resolve_principal(ctx: AppContext, headers: Headers) -> Principal:
     """Resolve a request to a principal. Bearer credentials win over the session cookie, and an
     invalid bearer never falls back to a cookie."""
-    api_token = ctx.settings.api_token
     auth = headers.get("authorization", "")
     if auth:
         scheme, _, supplied = auth.partition(" ")
         if scheme.lower() == "bearer" and supplied.strip():
-            if api_token is not None and hmac.compare_digest(supplied.strip().encode(), api_token.encode()):
-                return Principal(kind="admin_token", scope=FULL)
             key = ctx.accounts.key_for(supplied.strip())
             if key is not None:
                 return Principal(kind="key", scope=READ if key["scope"] == READ else FULL, key_id=key["id"])

@@ -53,8 +53,8 @@ def test_starting_twice_does_not_rerun_migrations(tmp_path: Path) -> None:
 
 
 def test_settings_from_env() -> None:
-    s = Settings.from_env({"RAGCENTRE_DATA_DIR": "/x", "RAGCENTRE_PORT": "9000", "RAGCENTRE_API_TOKEN": "t"})
-    assert s.data_dir == Path("/x") and s.port == 9000 and s.api_token == "t"
+    s = Settings.from_env({"RAGCENTRE_DATA_DIR": "/x", "RAGCENTRE_PORT": "9000"})
+    assert s.data_dir == Path("/x") and s.port == 9000
     assert Settings.from_env({}).workers == 4
     assert Settings.from_env({}).max_upload_mb == 200
 
@@ -64,8 +64,10 @@ def test_split_statements_handles_comments() -> None:
     assert len(split_statements(sql)) == 2
 
 
-def test_bearer_token(tmp_path: Path) -> None:
-    ctx = open_context(Settings(data_dir=tmp_path, api_token="s3cret"))
+def test_bearer_key(tmp_path: Path) -> None:
+    ctx = open_context(Settings(data_dir=tmp_path))
+    ctx.accounts.create_account("scaffold-user", "", "correct-horse-battery-staple")
+    key = ctx.accounts.create_key("scaffold", "full")["key"]
     try:
         with TestClient(create_app(ctx)) as c:
             assert c.get("/v1/health").status_code == 200
@@ -75,7 +77,7 @@ def test_bearer_token(tmp_path: Path) -> None:
             assert r.json()["error"]["code"] == "unauthorized"
             r = c.get("/v1/nope", headers={"Authorization": "Bearer wrong"})
             assert r.status_code == 401
-            r = c.get("/v1/nope", headers={"Authorization": "Bearer s3cret"})
+            r = c.get("/v1/nope", headers={"Authorization": f"Bearer {key}"})
             assert r.status_code == 404
             assert r.json()["error"]["code"] == "not_found"
     finally:

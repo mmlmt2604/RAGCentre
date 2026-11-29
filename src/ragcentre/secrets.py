@@ -33,6 +33,11 @@ def _fernet_key(secret_key: str) -> bytes:
     return base64.urlsafe_b64encode(hashlib.sha256(raw).digest())
 
 
+# Credentials of RAGCentre itself (the client key, the retired server token, the encryption key). No
+# prefix setting can turn one into a provider secret.
+_RESERVED_ENV = frozenset({"RAGCENTRE_API_KEY", "RAGCENTRE_API_TOKEN", "RAGCENTRE_SECRET_KEY"})
+
+
 class SecretBox:
     def __init__(self, secret_key: str | None, *, env_prefixes: tuple[str, ...] = ("RAGCENTRE_PROVIDER_",)) -> None:
         self._env_prefixes = tuple(prefix for prefix in env_prefixes if prefix)
@@ -63,7 +68,7 @@ class SecretBox:
             ) from exc
 
     def validate_env(self, name: str) -> None:
-        if name.upper() in {"RAGCENTRE_API_TOKEN", "RAGCENTRE_SECRET_KEY"} or not name.startswith(self._env_prefixes):
+        if name.upper() in _RESERVED_ENV or not name.startswith(self._env_prefixes):
             raise ValidationFailed("Provider secret environment variable is outside the allowed prefixes.")
 
     def resolve(self, source: str, value: bytes | str, env: Mapping[str, str] | None = None) -> str:

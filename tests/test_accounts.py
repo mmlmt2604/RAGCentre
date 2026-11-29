@@ -32,8 +32,8 @@ def test_config_before_account(client: TestClient) -> None:
     assert data == {"auth_required": False, "setup_required": True, "login_available": False, "setup_allowed": True}
 
 
-def test_anonymous_access_without_account_or_token(client: TestClient) -> None:
-    # No account and no token: the legacy open-loopback behaviour is preserved.
+def test_anonymous_access_without_an_account(client: TestClient) -> None:
+    # No account yet: the open-loopback behaviour is preserved.
     assert client.get("/v1/corpora").status_code == 200
 
 
@@ -79,21 +79,30 @@ def test_setup_allowed_on_non_loopback_with_opt_in(tmp_path: Path) -> None:
 def test_serve_bind_gate(tmp_path: Path) -> None:
     from typer import BadParameter
 
-    from ragcentre.cli import _require_credential_for_bind
+    from ragcentre.cli import _require_account_for_bind
 
-    # Non-loopback with no credential and no opt-in is refused.
-    with pytest.raises(BadParameter, match="Set RAGCENTRE_API_TOKEN"):
-        _require_credential_for_bind(Settings(data_dir=tmp_path, host="0.0.0.0"), allow_no_token=False)
+    public = Settings(data_dir=tmp_path, host="0.0.0.0")
+
+    # Non-loopback with no account and no opt-in is refused.
+    with pytest.raises(BadParameter, match="ragcentre account init"):
+        _require_account_for_bind(public, allow_no_account=False)
 
     # The remote-setup opt-in must let `serve` start, or the browser can never create the account.
-    _require_credential_for_bind(
-        Settings(data_dir=tmp_path, host="0.0.0.0", allow_remote_setup=True), allow_no_token=False
+    _require_account_for_bind(
+        Settings(data_dir=tmp_path, host="0.0.0.0", allow_remote_setup=True), allow_no_account=False
     )
 
-    # Loopback needs no credential, and a token or --allow-no-token also satisfy the gate.
-    _require_credential_for_bind(Settings(data_dir=tmp_path, host="127.0.0.1"), allow_no_token=False)
-    _require_credential_for_bind(Settings(data_dir=tmp_path, host="0.0.0.0", api_token="tok"), allow_no_token=False)
-    _require_credential_for_bind(Settings(data_dir=tmp_path, host="0.0.0.0"), allow_no_token=True)
+    # Loopback needs no account, and `--allow-no-account` also satisfies the gate.
+    _require_account_for_bind(Settings(data_dir=tmp_path, host="127.0.0.1"), allow_no_account=False)
+    _require_account_for_bind(public, allow_no_account=True)
+
+    # An existing account is what makes a public bind safe to start.
+    ctx = open_context(public)
+    try:
+        ctx.accounts.create_account("alice", "", PASSWORD)
+    finally:
+        ctx.close()
+    _require_account_for_bind(public, allow_no_account=False)
 
 
 def test_login_and_logout(client: TestClient) -> None:

@@ -26,8 +26,10 @@ def ui_dir(tmp_path: Path) -> Path:
     return d
 
 
-def _client(tmp_path: Path, ui_dir: Path | None, token: str | None = None) -> Iterator[TestClient]:
-    ctx = open_context(Settings(data_dir=tmp_path / "data", workers=0, api_token=token))
+def _client(tmp_path: Path, ui_dir: Path | None, account: bool = False) -> Iterator[TestClient]:
+    ctx = open_context(Settings(data_dir=tmp_path / "data", workers=0))
+    if account:
+        ctx.accounts.create_account("ui-user", "", "correct-horse-battery-staple")
     try:
         with TestClient(create_app(ctx, ui_dir=ui_dir)) as c:
             yield c
@@ -72,13 +74,14 @@ def test_traversal_is_refused(client: TestClient, ui_dir: Path) -> None:
     assert "secret" not in r.text
 
 
-def test_ui_is_not_behind_the_token_but_the_api_is(tmp_path: Path, ui_dir: Path) -> None:
-    for c in _client(tmp_path, ui_dir, token="t0k3n"):
+def test_ui_is_not_behind_a_credential_but_the_api_is(tmp_path: Path, ui_dir: Path) -> None:
+    for c in _client(tmp_path, ui_dir, account=True):
+        key = c.app.state.ctx.accounts.create_key("ui", "full")["key"]
         assert c.get("/").text == INDEX
         assert c.get("/corpora/abc/query").text == INDEX
         assert c.get("/v1/corpora").status_code == 401
         assert c.get("/v1/nope").status_code == 401
-        assert c.get("/v1/corpora", headers={"Authorization": "Bearer t0k3n"}).status_code == 200
+        assert c.get("/v1/corpora", headers={"Authorization": f"Bearer {key}"}).status_code == 200
 
 
 def test_without_a_build(tmp_path: Path) -> None:

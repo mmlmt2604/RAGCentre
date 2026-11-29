@@ -25,8 +25,8 @@ def get_principal(request: Request) -> Principal:
 
 
 def require_session(principal: Principal = Depends(get_principal)) -> Principal:
-    """Reject non-session callers. Account/keys endpoints are browser-session only, even for the
-    legacy admin token and full keys, so a leaked bearer credential cannot mint accounts or keys."""
+    """Reject non-session callers. Account/keys endpoints are browser-session only, even for
+    full keys, so a leaked bearer credential cannot mint accounts or keys."""
     if principal.kind != "session":
         raise Unauthorized("Sign in to use this endpoint.")
     return principal

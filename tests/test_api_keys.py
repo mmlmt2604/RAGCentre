@@ -1,13 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
-
-from ragcentre.api.app import create_app
-from ragcentre.context import open_context
-from ragcentre.settings import Settings
 
 PASSWORD = "correct-horse-battery-staple"
 
@@ -52,7 +46,7 @@ def test_create_list_and_revoke_keys(client: TestClient) -> None:
 
 
 def test_keys_endpoints_are_session_only(client: TestClient) -> None:
-    # No account and no token: the loopback dev guard is open, but the endpoint still demands a session.
+    # No account yet: the loopback dev guard is open, but the endpoint still demands a session.
     assert client.get("/v1/keys").status_code == 401
 
     _setup(client)
@@ -85,15 +79,3 @@ def test_full_key_can_manage_resources(client: TestClient) -> None:
     assert client.get("/v1/auth/whoami", headers=headers).json() == {"scope": "full", "kind": "key"}
     assert client.get("/v1/providers", headers=headers).status_code == 200
     assert client.post("/v1/corpora", json={"name": "c"}, headers=headers).status_code == 201
-
-
-def test_env_token_reports_admin_scope(tmp_path: Path) -> None:
-    ctx = open_context(Settings(data_dir=tmp_path, api_token="test-token"))
-    try:
-        with TestClient(create_app(ctx)) as client:
-            headers = {"Authorization": "Bearer test-token"}
-            assert client.get("/v1/auth/whoami", headers=headers).json() == {"scope": "full", "kind": "admin_token"}
-            # The env token is full, but account/key endpoints stay session-only.
-            assert client.get("/v1/keys", headers=headers).status_code == 401
-    finally:
-        ctx.close()

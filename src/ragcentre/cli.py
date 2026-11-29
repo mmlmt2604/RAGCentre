@@ -166,23 +166,21 @@ def _accounts_exist(settings: Settings) -> bool:
         ctx.close()
 
 
-def _require_credential_for_bind(settings: Settings, allow_no_token: bool) -> None:
-    """Refuse a non-loopback bind that has no credential, unless the operator opted in.
+def _require_account_for_bind(settings: Settings, allow_no_account: bool) -> None:
+    """Refuse a non-loopback bind that has no account, unless the operator opted in.
 
-    A loopback bind, an API token, an existing account, `--allow-no-token`, or
-    `RAGCENTRE_ALLOW_REMOTE_SETUP` all allow the server to start. Remote setup is the one opt-in
-    that lets the browser create the account afterwards, so it must let `serve` start too.
+    A loopback bind, an existing account, `--allow-no-account`, or `RAGCENTRE_ALLOW_REMOTE_SETUP`
+    all allow the server to start. Remote setup is the one opt-in that lets the browser create the
+    account afterwards, so it must let `serve` start too.
     """
-    if settings.api_token or allow_no_token or settings.allow_remote_setup:
+    if allow_no_account or settings.allow_remote_setup:
         return
     try:
         is_loopback = ipaddress.ip_address(settings.host).is_loopback
     except ValueError:
         is_loopback = settings.host.lower() == "localhost"
     if not is_loopback and not _accounts_exist(settings):
-        raise typer.BadParameter(
-            "Set RAGCENTRE_API_TOKEN, create an account, or pass --allow-no-token.", param_hint="--host"
-        )
+        raise typer.BadParameter("Run 'ragcentre account init' first, or pass --allow-no-account.", param_hint="--host")
 
 
 # ---- serve / worker ----------------------------------------------------------------------------
@@ -193,7 +191,7 @@ def serve(
     host: Annotated[str | None, typer.Option(help="Bind address (default RAGCENTRE_HOST or 127.0.0.1).")] = None,
     port: Annotated[int | None, typer.Option(help="Port (default RAGCENTRE_PORT or 8700).")] = None,
     workers: Annotated[int | None, typer.Option(help="Worker threads (default RAGCENTRE_WORKERS or 4).")] = None,
-    allow_no_token: Annotated[bool, typer.Option(help="Allow a non-loopback bind without an API token.")] = False,
+    allow_no_account: Annotated[bool, typer.Option(help="Allow a non-loopback bind before an account exists.")] = False,
 ) -> None:
     """Run the API server and the ingestion workers."""
     import uvicorn
@@ -202,7 +200,7 @@ def serve(
     from ragcentre.context import open_context
 
     settings = _settings(host=host, port=port, workers=workers)
-    _require_credential_for_bind(settings, allow_no_token)
+    _require_account_for_bind(settings, allow_no_account)
     configure_logging(settings.log_level)
     ctx = open_context(settings)
     try:

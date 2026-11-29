@@ -606,8 +606,9 @@ def test_api(world: World) -> None:
         assert builtin and client.post(f"/v1/providers/{builtin.id}/ocr-check").status_code == 409
 
 
-def test_api_needs_the_token(tmp_path: Path) -> None:
-    world = World(tmp_path, api_token="api-token-for-test")
+def test_api_needs_a_credential(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    world.ctx.accounts.create_account("ocr-user", "", "correct-horse-battery-staple")
     with TestClient(create_app(world.ctx)) as client:
         assert client.get("/v1/ocr-services").status_code == 401
         assert client.post("/v1/ocr-services/scan").status_code == 401

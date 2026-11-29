@@ -847,7 +847,7 @@ class AuthConfig(ResponseModel):
 
 class WhoAmI(ResponseModel):
     scope: Literal["full", "read", "none"]
-    kind: Literal["admin_token", "key", "session", "none"]
+    kind: Literal["key", "session", "none"]
 
 
 class Me(ResponseModel):

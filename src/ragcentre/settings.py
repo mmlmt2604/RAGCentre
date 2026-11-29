@@ -29,7 +29,6 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8700
     workers: int = 4
-    api_token: str | None = None
     secret_key: str | None = None
     max_upload_mb: int = 200
     max_attempts: int = 5
@@ -57,7 +56,6 @@ class Settings:
             host=e.get("RAGCENTRE_HOST") or "127.0.0.1",
             port=_int(e, "RAGCENTRE_PORT", 8700),
             workers=_int(e, "RAGCENTRE_WORKERS", 4),
-            api_token=_opt(e, "RAGCENTRE_API_TOKEN"),
             secret_key=_opt(e, "RAGCENTRE_SECRET_KEY"),
             secret_env_prefixes=tuple(
                 part.strip()

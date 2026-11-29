@@ -83,10 +83,10 @@ def _unhandled(_: Request, exc: Exception) -> JSONResponse:
 class RequestGuard:
     """Authenticate before routing and bound the body before request parsing.
 
-    Resolves one of three credential types to a principal: the legacy ``RAGCENTRE_API_TOKEN``
-    (full), a named API key (read or full), or a browser session cookie (full). What each route
-    requires is read from the policy table in :mod:`ragcentre.api.policy`. Only HTTP and lifespan
-    scopes pass; a WebSocket is refused unless the table lists its path.
+    Resolves one of two credential types to a principal: a named API key (read or full) or a
+    browser session cookie (full). What each route requires is read from the policy table in
+    :mod:`ragcentre.api.policy`. Only HTTP and lifespan scopes pass; a WebSocket is refused unless
+    the table lists its path.
     """
 
     def __init__(self, app: ASGIApp, ctx: AppContext, policy: PolicyTable = POLICY) -> None:
@@ -104,9 +104,6 @@ class RequestGuard:
             return None
         return self.policy.lookup(method, path)
 
-    def _auth_required(self) -> bool:
-        return self.ctx.settings.api_token is not None or self.ctx.accounts.has_accounts()
-
     async def _websocket(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Pass a WebSocket only when the table lists its path and the credential meets the entry's policy.
 
@@ -117,10 +114,8 @@ class RequestGuard:
         principal = resolve_principal(self.ctx, Headers(scope=scope))
         scope["ragcentre_principal"] = principal
         allowed = entry is not None
-        if entry is not None and entry.policy is not Policy.PUBLIC and self._auth_required():
-            allowed = principal.kind in {"key", "admin_token"} and (
-                principal.scope != READ or entry.policy is Policy.READ
-            )
+        if entry is not None and entry.policy is not Policy.PUBLIC and self.ctx.accounts.has_accounts():
+            allowed = principal.kind == "key" and (principal.scope != READ or entry.policy is Policy.READ)
         if not allowed:
             await WebSocketClose(code=1008)(scope, receive, send)
             return
@@ -157,7 +152,7 @@ class RequestGuard:
         entry = self._entry(scope, scope["method"])
         public = entry is not None and entry.policy is Policy.PUBLIC
 
-        if not public and self._auth_required():
+        if not public and self.ctx.accounts.has_accounts():
             if principal.scope == NONE:
                 response = error_response(
                     401,

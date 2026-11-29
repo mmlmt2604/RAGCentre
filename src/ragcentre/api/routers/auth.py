@@ -86,9 +86,8 @@ def _set_session_cookie(response: Response, request: Request, token: str) -> Non
 @router.get("/auth/config", response_model=api.AuthConfig)
 def auth_config(ctx: AppContext = Depends(get_ctx)) -> api.AuthConfig:
     has = ctx.accounts.has_accounts()
-    token = ctx.settings.api_token is not None
     return api.AuthConfig(
-        auth_required=has or token,
+        auth_required=has,
         setup_required=not has,
         login_available=has,
         setup_allowed=_setup_allowed(ctx),

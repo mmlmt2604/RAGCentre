@@ -73,3 +73,10 @@ def test_env_secret_and_redaction() -> None:
     assert redact("error: token very-secret-value rejected") == "error: token [REDACTED] rejected"
     with pytest.raises(ExecutionError):
         box.resolve("env", "MISSING", env={})
+
+
+@pytest.mark.parametrize("name", ["RAGCENTRE_API_KEY", "RAGCENTRE_API_TOKEN", "RAGCENTRE_SECRET_KEY"])
+def test_server_and_client_credentials_are_never_provider_secrets(name: str) -> None:
+    box = SecretBox(None, env_prefixes=("RAGCENTRE_",))
+    with pytest.raises(ExecutionError):
+        box.resolve("env", name, env={name: "credential"})

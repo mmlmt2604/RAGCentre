@@ -102,7 +102,6 @@ def guarded(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[AppConte
             data_dir=tmp_path_factory.mktemp("auth-route-matrix"),
             workers=0,
             discovery_urls="off",
-            api_token="release-env-token",
         )
     )
     try:
@@ -110,7 +109,7 @@ def guarded(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[AppConte
         session, _ = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
         read = ctx.accounts.create_key("matrix-read", "read")["key"]
         full = ctx.accounts.create_key("matrix-full", "full")["key"]
-        yield ctx, {"session": session, "read": read, "full": full, "legacy": "release-env-token"}
+        yield ctx, {"session": session, "read": read, "full": full}
     finally:
         ctx.close()
 
@@ -192,7 +191,7 @@ def test_route_permission_denials(
 
 
 @pytest.mark.parametrize(("method", "path"), sorted(SESSION_ONLY))
-@pytest.mark.parametrize("credential", ["full", "legacy"])
+@pytest.mark.parametrize("credential", ["full"])
 def test_bearer_cannot_manage_browser_credentials(
     guarded: tuple[AppContext, dict[str, str]], method: str, path: str, credential: str
 ) -> None:
