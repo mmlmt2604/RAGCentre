@@ -16,8 +16,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
 from ragcentre import __version__
+from ragcentre.api import authz
+from ragcentre.api.capabilities import PLATFORM_ONLY
 from ragcentre.api.policy import POLICY, WEBSOCKET, Policy, PolicyTable, RoutePolicy
-from ragcentre.api.principal import NONE, READ, csrf_valid, resolve_principal
+from ragcentre.api.principal import NONE, READ, Principal, csrf_valid, resolve_principal
 from ragcentre.api.routers import ROUTERS
 from ragcentre.api.ui import UiApp, is_api_path
 from ragcentre.context import AppContext
@@ -83,10 +85,13 @@ def _unhandled(_: Request, exc: Exception) -> JSONResponse:
 class RequestGuard:
     """Authenticate before routing and bound the body before request parsing.
 
-    Resolves one of two credential types to a principal: a named API key (read or full) or a
-    browser session cookie (full). What each route requires is read from the policy table in
-    :mod:`ragcentre.api.policy`. Only HTTP and lifespan scopes pass; a WebSocket is refused unless
-    the table lists its path.
+    Resolves one of two credential types to a principal: a named API key (read or full) tied to one
+    team, or a browser session cookie. What each route requires is read from the policy table in
+    :mod:`ragcentre.api.policy`; the guard enforces the credential-level rules (who is signed in, a
+    read key's reach, platform-only routes) and hands the matched entry to :mod:`ragcentre.api.authz`,
+    which enforces roles per team inside the handler. Only HTTP and lifespan scopes pass; a WebSocket
+    is refused unless the table lists its path. Every API response is marked uncacheable and varies on
+    the team header.
     """
 
     def __init__(self, app: ASGIApp, ctx: AppContext, policy: PolicyTable = POLICY) -> None:
@@ -104,6 +109,33 @@ class RequestGuard:
             return None
         return self.policy.lookup(method, path)
 
+    @staticmethod
+    def _refusal(principal: Principal, entry: RoutePolicy | None, headers: Headers) -> JSONResponse | None:
+        """The refusal for a credential-level problem, or ``None`` when the request may continue."""
+        if principal.scope == NONE:
+            if headers.get("authorization", "").lower().startswith("bearer "):
+                response = error_response(401, ErrorCode.UNAUTHORIZED.value, "This key is unknown or was revoked.")
+            else:
+                response = error_response(
+                    401,
+                    ErrorCode.UNAUTHORIZED.value,
+                    "Authentication required. Send 'Authorization: Bearer <key>' or sign in.",
+                )
+            response.headers["WWW-Authenticate"] = "Bearer"
+            return response
+        if (
+            principal.kind == "key"
+            and principal.scope == READ
+            and not (entry is not None and entry.policy is Policy.READ)
+        ):
+            return error_response(
+                403, ErrorCode.READ_ONLY_TOKEN.value, "This key can read but cannot access this route."
+            )
+        if entry is not None and entry.capability in PLATFORM_ONLY and not principal.platform_admin:
+            error = authz.forbidden(None, entry.capability, principal, entry.action)
+            return error_response(error.http_status, error.error_code.value, error.message)
+        return None
+
     async def _websocket(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Pass a WebSocket only when the table lists its path and the credential meets the entry's policy.
 
@@ -113,6 +145,7 @@ class RequestGuard:
         entry = self._entry(scope, WEBSOCKET)
         principal = resolve_principal(self.ctx, Headers(scope=scope))
         scope["ragcentre_principal"] = principal
+        principal.request_cache["route"] = entry
         allowed = entry is not None
         if entry is not None and entry.policy is not Policy.PUBLIC and self.ctx.accounts.has_accounts():
             allowed = principal.kind == "key" and (principal.scope != READ or entry.policy is Policy.READ)
@@ -141,6 +174,10 @@ class RequestGuard:
                     if get_route_path(scope) in {"/v1/docs", "/v1/docs/oauth2-redirect"}:
                         policy += " allow-scripts allow-same-origin"
                     headers.setdefault("Content-Security-Policy", policy)
+                    headers["Cache-Control"] = "no-store"
+                    vary = [v.strip() for v in headers.get("Vary", "").split(",") if v.strip()]
+                    if authz.TEAM_HEADER.lower() not in (v.lower() for v in vary):
+                        headers["Vary"] = ", ".join([*vary, authz.TEAM_HEADER])
                 await original_send(message)
 
             send = secured_send
@@ -150,22 +187,15 @@ class RequestGuard:
         principal = resolve_principal(self.ctx, headers)
         scope["ragcentre_principal"] = principal
         entry = self._entry(scope, scope["method"])
+        principal.request_cache["route"] = entry
         public = entry is not None and entry.policy is Policy.PUBLIC
 
-        if not public and self.ctx.accounts.has_accounts():
-            if principal.scope == NONE:
-                response = error_response(
-                    401,
-                    ErrorCode.UNAUTHORIZED.value,
-                    "Authentication required. Send 'Authorization: Bearer <key>' or sign in.",
-                )
-                response.headers["WWW-Authenticate"] = "Bearer"
-                await response(scope, receive, send)
-                return
-            if principal.scope == READ and not (entry is not None and entry.policy is Policy.READ):
-                await error_response(
-                    403, ErrorCode.READ_ONLY_TOKEN.value, "This key can read but cannot access this route."
-                )(scope, receive, send)
+        if not public and not self.ctx.accounts.has_accounts():
+            principal.request_cache["open"] = principal.kind == "none"  # first run: nothing to protect yet
+        elif not public:
+            denied = self._refusal(principal, entry, headers)
+            if denied is not None:
+                await denied(scope, receive, send)
                 return
 
         if (

@@ -68,6 +68,10 @@ class Accounts:
         row = self.ctx.db.one("SELECT * FROM users ORDER BY rowid LIMIT 1")
         return dict(row) if row is not None else None
 
+    def user(self, user_id: str) -> dict[str, Any] | None:
+        row = self.ctx.db.one("SELECT * FROM users WHERE id = ?", (user_id,))
+        return dict(row) if row is not None else None
+
     def create_account(
         self, username: str, display_name: str, password: str, *, team_name: str | None = None
     ) -> AccountIdentity:
@@ -198,8 +202,8 @@ class Accounts:
         """Resolve a valid session from its raw token. ``None`` when unknown, expired, or the user's
         ``auth_version`` no longer matches (password change/disable invalidates sessions)."""
         row = self.ctx.db.one(
-            "SELECT s.id, s.user_id, s.csrf_secret, s.auth_version, s.expires_at, u.status, u.auth_version AS "
-            "user_auth_version FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+            "SELECT s.id, s.user_id, s.csrf_secret, s.auth_version, s.expires_at, u.status, u.is_platform_admin, "
+            "u.auth_version AS user_auth_version FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
             (sha256_text(token),),
         )
         if row is None:
@@ -208,14 +212,22 @@ class Accounts:
             return None
         if row["status"] != "active" or row["auth_version"] != row["user_auth_version"]:
             return None
-        return {"user_id": row["user_id"], "csrf_secret": row["csrf_secret"], "session_id": row["id"]}
+        return {
+            "user_id": row["user_id"],
+            "csrf_secret": row["csrf_secret"],
+            "session_id": row["id"],
+            "is_platform_admin": bool(row["is_platform_admin"]),
+        }
 
     def revoke_session(self, token: str) -> None:
         self.ctx.db.execute("DELETE FROM user_sessions WHERE token_hash = ?", (sha256_text(token),))
 
     # ---- API keys ------------------------------------------------------------------------------
 
-    def create_key(self, name: str, scope: str) -> dict[str, Any]:
+    def create_key(
+        self, name: str, scope: str, *, team_id: str, created_by_user_id: str | None = None
+    ) -> dict[str, Any]:
+        """Mint a key pinned to a team. Every key belongs to a team; one without is refused everywhere."""
         name = name.strip()
         if not name:
             raise ValidationFailed("Give the key a name.")
@@ -227,14 +239,21 @@ class Accounts:
         with self.ctx.db.write() as conn:
             conn.execute(
                 "INSERT INTO api_keys (id, name, scope, token_hash, team_id, created_by_user_id, created_at) "
-                "VALUES (?, ?, ?, ?, NULL, NULL, ?)",
-                (key_id, name, scope, sha256_text(secret), now),
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (key_id, name, scope, sha256_text(secret), team_id, created_by_user_id, now),
             )
         return {"id": key_id, "name": name, "scope": scope, "key": secret, "created_at": now, "last_used_at": None}
 
-    def list_keys(self) -> list[dict[str, Any]]:
-        rows = self.ctx.db.all("SELECT id, name, scope, created_at, last_used_at FROM api_keys ORDER BY rowid")
+    def list_keys(self, team_id: str) -> list[dict[str, Any]]:
+        rows = self.ctx.db.all(
+            "SELECT id, name, scope, created_at, last_used_at FROM api_keys WHERE team_id = ? ORDER BY rowid",
+            (team_id,),
+        )
         return [dict(r) for r in rows]
+
+    def get_key(self, key_id: str) -> dict[str, Any] | None:
+        row = self.ctx.db.one("SELECT id, name, scope, team_id FROM api_keys WHERE id = ?", (key_id,))
+        return dict(row) if row is not None else None
 
     def revoke_key(self, key_id: str) -> bool:
         with self.ctx.db.write() as conn:
@@ -242,11 +261,11 @@ class Accounts:
             return cur.rowcount > 0
 
     def key_for(self, secret: str) -> dict[str, Any] | None:
-        row = self.ctx.db.one("SELECT id, scope FROM api_keys WHERE token_hash = ?", (sha256_text(secret),))
+        row = self.ctx.db.one("SELECT id, scope, team_id FROM api_keys WHERE token_hash = ?", (sha256_text(secret),))
         if row is None:
             return None
         self._touch_key(row["id"])
-        return {"id": row["id"], "scope": row["scope"]}
+        return {"id": row["id"], "scope": row["scope"], "team_id": row["team_id"]}
 
     def _touch_key(self, key_id: str) -> None:
         """Record use at most once a minute, so a busy key doesn't write on every request."""

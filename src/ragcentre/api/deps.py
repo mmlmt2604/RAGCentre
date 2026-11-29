@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import Depends, Header, Request
 
 from ragcentre.api.authz import TEAM_HEADER, resolve_team
-from ragcentre.api.principal import ANONYMOUS, Principal
+from ragcentre.api.principal import Principal, anonymous
 from ragcentre.context import AppContext
 from ragcentre.errors import Unauthorized
 
@@ -23,7 +23,7 @@ def get_principal(request: Request) -> Principal:
     When the guard is absent (``create_app(None)`` for OpenAPI generation) it reports an anonymous
     principal; no request is served in that configuration.
     """
-    principal: Principal = request.scope.get("ragcentre_principal", ANONYMOUS)
+    principal: Principal = request.scope.get("ragcentre_principal") or anonymous()
     return principal
 
 

@@ -71,7 +71,7 @@ def test_new_sessions_work_after_repeated_password_changes(client: TestClient, c
         changed = client.post(
             "/v1/auth/password",
             json={"current_password": current, "new_password": replacement},
-            headers={"X-RAGCentre-CSRF": csrf},
+            headers={"X-RAGCentre-CSRF": csrf, "X-RAGCentre-Team-ID": "main"},
         )
         assert changed.status_code == 204
         assert client.get("/v1/auth/me").status_code == 401
@@ -81,7 +81,11 @@ def test_new_sessions_work_after_repeated_password_changes(client: TestClient, c
         )
         assert client.get("/v1/auth/csrf").json()["token"] == csrf
         assert (
-            client.post("/v1/corpora", json={"name": replacement}, headers={"X-RAGCentre-CSRF": csrf}).status_code
+            client.post(
+                "/v1/corpora",
+                json={"name": replacement},
+                headers={"X-RAGCentre-CSRF": csrf, "X-RAGCentre-Team-ID": "main"},
+            ).status_code
             == 201
         )
         current = replacement
@@ -104,7 +108,9 @@ def test_cli_reset_allows_new_browser_session(
 def test_password_change_revokes_both_sessions_but_keeps_keys(client: TestClient, ctx: AppContext) -> None:
     csrf = setup(client)
     key_response = client.post(
-        "/v1/keys", json={"name": "surviving-key", "scope": "read"}, headers={"X-RAGCentre-CSRF": csrf}
+        "/v1/keys",
+        json={"name": "surviving-key", "scope": "read"},
+        headers={"X-RAGCentre-CSRF": csrf, "X-RAGCentre-Team-ID": "main"},
     )
     assert key_response.status_code == 201
     key = key_response.json()["key"]
@@ -113,7 +119,7 @@ def test_password_change_revokes_both_sessions_but_keeps_keys(client: TestClient
         response = client.post(
             "/v1/auth/password",
             json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
-            headers={"X-RAGCentre-CSRF": csrf},
+            headers={"X-RAGCentre-CSRF": csrf, "X-RAGCentre-Team-ID": "main"},
         )
         assert response.status_code == 204
         assert client.get("/v1/auth/me").status_code == 401
@@ -129,7 +135,7 @@ def test_wrong_current_password_preserves_sessions(client: TestClient, ctx: AppC
     response = client.post(
         "/v1/auth/password",
         json={"current_password": "incorrect-current-password", "new_password": NEW_PASSWORD},
-        headers={"X-RAGCentre-CSRF": csrf},
+        headers={"X-RAGCentre-CSRF": csrf, "X-RAGCentre-Team-ID": "main"},
     )
     assert response.status_code == 422
     assert ctx.db.scalar("SELECT auth_version FROM users") == before
@@ -143,7 +149,12 @@ def test_logout_only_revokes_current_session(client: TestClient, ctx: AppContext
     original_cookie = client.cookies.get(SESSION_COOKIE)
     with TestClient(create_app(ctx)) as other:
         login(other)
-        assert client.post("/v1/auth/logout", headers={"X-RAGCentre-CSRF": csrf}).status_code == 204
+        assert (
+            client.post(
+                "/v1/auth/logout", headers={"X-RAGCentre-CSRF": csrf, "X-RAGCentre-Team-ID": "main"}
+            ).status_code
+            == 204
+        )
         client.cookies.set(SESSION_COOKIE, str(original_cookie))
         assert client.get("/v1/auth/me").status_code == 401
         assert other.get("/v1/auth/me").status_code == 200
@@ -165,7 +176,7 @@ def test_session_mutation_rejects_foreign_origin(client: TestClient, ctx: AppCon
     response = client.post(
         "/v1/corpora",
         json={"name": "must-not-be-created"},
-        headers={"X-RAGCentre-CSRF": csrf, "Origin": origin},
+        headers={"X-RAGCentre-CSRF": csrf, "Origin": origin, "X-RAGCentre-Team-ID": "main"},
     )
     assert response.status_code == 403, "A valid CSRF token must not bypass the intended same-origin policy"
     assert ctx.db.scalar("SELECT COUNT(*) FROM corpora") == before
@@ -175,7 +186,7 @@ def test_session_mutation_rejects_foreign_origin(client: TestClient, ctx: AppCon
 def test_invalid_csrf_does_not_create_resources(client: TestClient, ctx: AppContext, csrf: str | None) -> None:
     setup(client)
     before = ctx.db.scalar("SELECT COUNT(*) FROM corpora")
-    headers = {"X-RAGCentre-CSRF": csrf} if csrf else {}
+    headers = {"X-RAGCentre-CSRF": csrf, "X-RAGCentre-Team-ID": "main"} if csrf else {}
     response = client.post("/v1/corpora", json={"name": "must-not-be-created"}, headers=headers)
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "csrf_invalid"

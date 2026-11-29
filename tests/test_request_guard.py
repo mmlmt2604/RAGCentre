@@ -15,6 +15,7 @@ from ragcentre.api.app import create_app
 from ragcentre.cli import app as cli
 from ragcentre.context import AppContext, open_context
 from ragcentre.settings import Settings
+from teams_support import first_team
 
 PASSWORD = "correct-horse-battery-staple"
 
@@ -26,7 +27,7 @@ def _secured(path: Path, **settings: Any) -> tuple[AppContext, dict[str, str]]:
     """A context with an account, so the guard is on, and the headers of a full API key."""
     ctx = open_context(Settings(data_dir=path, **settings))
     ctx.accounts.create_account("guard-user", "", PASSWORD, team_name="main")
-    return ctx, {"Authorization": f"Bearer {ctx.accounts.create_key('guard', 'full')['key']}"}
+    return ctx, {"Authorization": f"Bearer {ctx.accounts.create_key('guard', 'full', team_id=first_team(ctx))['key']}"}
 
 
 @pytest.mark.parametrize("mode", ["direct", "root_path", "mount"])

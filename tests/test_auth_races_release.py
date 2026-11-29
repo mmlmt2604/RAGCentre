@@ -9,6 +9,7 @@ from ragcentre.accounts import service
 from ragcentre.api.app import create_app
 from ragcentre.context import AppContext, open_context
 from ragcentre.errors import InvalidCredentials
+from teams_support import first_team
 
 PASSWORD = "release-original-password"
 RECOVERED = "release-operator-recovery-password"
@@ -55,7 +56,7 @@ def test_session_issuance_rechecks_verified_account(ctx: AppContext, change: str
 def test_recovery_persists_for_independently_reopened_context(ctx: AppContext) -> None:
     user = ctx.accounts.create_account("race-user", "", PASSWORD, team_name="main")
     old_token, _ = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
-    key = ctx.accounts.create_key("surviving-recovery", "read")["key"]
+    key = ctx.accounts.create_key("surviving-recovery", "read", team_id=first_team(ctx))["key"]
     ctx.accounts.reset_password(user["id"], RECOVERED)
     reopened = open_context(ctx.settings)
     try:
@@ -70,7 +71,7 @@ def test_recovery_persists_for_independently_reopened_context(ctx: AppContext) -
                 client.post(
                     "/v1/corpora",
                     json={"name": "after-reopen"},
-                    headers={"X-RAGCentre-CSRF": response.json()["csrf"]},
+                    headers={"X-RAGCentre-CSRF": response.json()["csrf"], "X-RAGCentre-Team-ID": "main"},
                 ).status_code
                 == 201
             )

@@ -15,6 +15,7 @@ from ragcentre.context import AppContext, open_context
 from ragcentre.errors import NotFound
 from ragcentre.settings import Settings
 from ragcentre.teams import create_team
+from teams_support import add_member, seed_user
 
 PASSWORD = "correct-horse-battery-staple"
 HEADER = "X-RAGCentre-Team-ID"
@@ -153,14 +154,13 @@ def test_team_of_resolvers_return_none_for_unknown_ids(ctx: AppContext) -> None:
     assert authz.team_of_chunk(ctx, "nope") is None
 
 
-def test_a_missing_id_and_an_unreachable_one_raise_the_same_error(
-    ctx: AppContext, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The mismatch case cannot arise while every principal passes, so make one team unreachable."""
-    a = create_team(ctx.db, "A")["id"]
+def test_a_missing_id_and_an_unreachable_one_raise_the_same_error(ctx: AppContext) -> None:
+    """A member of another team gets the very error a missing id gets."""
+    a, other = create_team(ctx.db, "A")["id"], create_team(ctx.db, "Other")["id"]
     ids = _seed_chain(ctx, a, "a")
-    principal = Principal(kind="none", scope="none")
-    monkeypatch.setattr(authz, "can_reach", lambda _principal, team_id: team_id != a)
+    user = seed_user(ctx, "outsider")
+    add_member(ctx, other, user, "owner")
+    principal = Principal(kind="session", scope="full", user_id=user, csrf_secret="s")
     wording = "Route specific wording."
     calls = {
         "corpus": authz.require_corpus,
@@ -185,7 +185,7 @@ def test_a_missing_id_and_an_unreachable_one_raise_the_same_error(
 def test_require_defaults_to_the_resource_wording_and_returns_the_team(ctx: AppContext) -> None:
     a = create_team(ctx.db, "A")["id"]
     ids = _seed_chain(ctx, a, "a")
-    principal = Principal(kind="none", scope="none")
+    principal = Principal(kind="session", scope="full", user_id="u", platform_admin=True, csrf_secret="s")
     assert authz.require_corpus(ctx, principal, str(ids["corpus"])) == a
     with pytest.raises(NotFound, match=r"Corpus nope was not found\."):
         authz.require_corpus(ctx, principal, "nope")
@@ -344,17 +344,21 @@ def test_patch_rejects_bad_values_and_unknown_teams(client: TestClient) -> None:
     assert client.get(url).json()["slug"] == "alpha"
 
 
-def test_team_routes_are_closed_to_read_keys(client: TestClient) -> None:
+def test_team_routes_are_closed_to_every_key(client: TestClient) -> None:
     session = client.post(
         "/v1/auth/setup",
         json={"username": "alice", "password": PASSWORD, "team_name": "main"},
     ).json()
-    read = client.post("/v1/keys", json={"name": "r", "scope": "read"}, headers={"X-RAGCentre-CSRF": session["csrf"]})
-    full = client.post("/v1/keys", json={"name": "f", "scope": "full"}, headers={"X-RAGCentre-CSRF": session["csrf"]})
+    headers = {"X-RAGCentre-CSRF": session["csrf"], HEADER: "main"}
+    keys = {
+        scope: client.post("/v1/keys", json={"name": scope, "scope": scope}, headers=headers).json()["key"]
+        for scope in ("read", "full")
+    }
     anonymous = TestClient(client.app)
-    for key, expected in ((read.json()["key"], 403), (full.json()["key"], 200)):
-        resp = anonymous.get("/v1/teams", headers={"Authorization": f"Bearer {key}"})
-        assert resp.status_code == expected
+    assert client.get("/v1/teams").status_code == 200  # the signed-in platform administrator
+    assert anonymous.get("/v1/teams", headers={"Authorization": f"Bearer {keys['read']}"}).status_code == 403
+    full = anonymous.get("/v1/teams", headers={"Authorization": f"Bearer {keys['full']}"})
+    assert (full.status_code, full.json()["error"]["code"]) == (403, "forbidden")
     assert anonymous.get("/v1/teams").status_code == 401
 
 
@@ -374,8 +378,11 @@ def test_first_run_setup_creates_the_first_team(settings: Settings) -> None:
             csrf = {"X-RAGCentre-CSRF": resp.json()["csrf"]}
             teams = c.get("/v1/teams").json()["items"]
             assert [(t["name"], t["slug"], t["status"]) for t in teams] == [("Support Docs", "support-docs", "active")]
-            # The new team is the only one, so the UI needs no header.
-            assert c.post("/v1/corpora", json={"name": "docs"}, headers=csrf).json()["team_id"] == teams[0]["id"]
+            # Sessions always name the team, even when there is only one.
+            assert (
+                c.post("/v1/corpora", json={"name": "docs"}, headers={**csrf, HEADER: "support-docs"}).json()["team_id"]
+                == teams[0]["id"]
+            )
     finally:
         fresh.close()
 

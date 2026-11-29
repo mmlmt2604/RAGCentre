@@ -12,13 +12,14 @@ import ipaddress
 import re
 from dataclasses import dataclass, field
 from http.cookies import SimpleCookie
-from typing import Final, Literal
+from typing import Any, Final, Literal
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
 
 from ragcentre.accounts import SESSION_COOKIE
 from ragcentre.context import AppContext
+from ragcentre.teams import memberships_of
 
 Kind = Literal["session", "key", "none"]
 Scope = Literal["full", "read", "none"]
@@ -30,11 +31,17 @@ NONE: Final = "none"
 
 @dataclass(frozen=True, slots=True)
 class Principal:
-    """Who is calling and what scope the credential grants.
+    """Who is calling and the widest scope the credential can reach.
 
-    ``scope`` is the credential's reach (a read key is ``read``, an anonymous caller is ``none``).
-    ``team_id`` and ``platform_admin`` are reserved for team support and are unset for every
-    principal today.
+    ``scope`` is ``none`` for an anonymous caller and ``read`` for a read key. A session's scope comes
+    from its roles: ``full`` for an administrator or anyone who is an editor or owner somewhere, else
+    ``read``. It is a ceiling for reporting; what a call may do in one team is decided per request by
+    :mod:`ragcentre.api.authz` from the database. ``team_id`` is a key's team and is unset for a session.
+    The principal carries identity only: no role or capability lives on it, so nothing cached can outlast
+    a removal or a demotion.
+
+    ``request_cache`` is scratch space for this one request (the guard and ``authz`` share what they
+    already looked up). It is not part of the principal's identity.
     """
 
     kind: Kind
@@ -44,6 +51,7 @@ class Principal:
     team_id: str | None = None
     platform_admin: bool = False
     csrf_secret: str | None = field(default=None, repr=False)
+    request_cache: dict[str, Any] = field(default_factory=dict, init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if (self.kind == "none") != (self.scope == NONE):
@@ -54,7 +62,9 @@ class Principal:
             raise ValueError("a key principal needs a key id")
 
 
-ANONYMOUS: Final = Principal(kind="none", scope=NONE)
+def anonymous() -> Principal:
+    """A new anonymous principal. Each request needs its own: the principal holds that request's cache."""
+    return Principal(kind="none", scope=NONE)
 
 
 def _session_token(headers: Headers) -> str | None:
@@ -78,16 +88,30 @@ def resolve_principal(ctx: AppContext, headers: Headers) -> Principal:
         scheme, _, supplied = auth.partition(" ")
         if scheme.lower() == "bearer" and supplied.strip():
             key = ctx.accounts.key_for(supplied.strip())
-            if key is not None:
-                return Principal(kind="key", scope=READ if key["scope"] == READ else FULL, key_id=key["id"])
+            # A key tied to no team (minted before keys had teams) has no usable principal.
+            if key is not None and key["team_id"] is not None:
+                return Principal(
+                    kind="key", scope=READ if key["scope"] == READ else FULL, key_id=key["id"], team_id=key["team_id"]
+                )
         # An invalid bearer is anonymous; it must not fall back to a cookie.
-        return ANONYMOUS
+        return anonymous()
     token = _session_token(headers)
     if token is not None:
         session = ctx.accounts.session_for(token)
         if session is not None:
-            return Principal(kind="session", scope=FULL, user_id=session["user_id"], csrf_secret=session["csrf_secret"])
-    return ANONYMOUS
+            admin = session["is_platform_admin"]
+            memberships = {} if admin else memberships_of(ctx.db, session["user_id"])
+            editing = any(m["role"] != "viewer" for m in memberships.values())
+            principal = Principal(
+                kind="session",
+                scope=FULL if admin or editing else READ,
+                user_id=session["user_id"],
+                platform_admin=admin,
+                csrf_secret=session["csrf_secret"],
+            )
+            principal.request_cache["memberships"] = memberships
+            return principal
+    return anonymous()
 
 
 def _origin(value: str) -> tuple[str, str, int] | None:

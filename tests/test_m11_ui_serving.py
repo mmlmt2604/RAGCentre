@@ -12,6 +12,7 @@ from ragcentre.api.app import create_app
 from ragcentre.api.ui import MISSING_MESSAGE
 from ragcentre.context import open_context
 from ragcentre.settings import Settings
+from teams_support import first_team
 
 INDEX = "<!doctype html><title>RAGCentre</title><div id=root></div>"
 
@@ -76,7 +77,7 @@ def test_traversal_is_refused(client: TestClient, ui_dir: Path) -> None:
 
 def test_ui_is_not_behind_a_credential_but_the_api_is(tmp_path: Path, ui_dir: Path) -> None:
     for c in _client(tmp_path, ui_dir, account=True):
-        key = c.app.state.ctx.accounts.create_key("ui", "full")["key"]
+        key = c.app.state.ctx.accounts.create_key("ui", "full", team_id=first_team(c.app.state.ctx))["key"]
         assert c.get("/").text == INDEX
         assert c.get("/corpora/abc/query").text == INDEX
         assert c.get("/v1/corpora").status_code == 401

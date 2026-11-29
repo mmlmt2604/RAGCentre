@@ -6,9 +6,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Response
 
-from ragcentre.api.deps import get_ctx, get_team
+from ragcentre.api import authz
+from ragcentre.api.deps import get_ctx, get_principal, get_team
 from ragcentre.api.pagination import PageParams, page_params
+from ragcentre.api.principal import Principal
 from ragcentre.context import AppContext
+from ragcentre.errors import Forbidden
 from ragcentre.models import api
 from ragcentre.providers.manager import ProviderRow
 from ragcentre.providers.registry import get_type, provider_types
@@ -77,29 +80,48 @@ def list_providers(
     params: PageParams = Depends(page_params),
     ctx: AppContext = Depends(get_ctx),
     team: dict[str, Any] = Depends(get_team),
+    principal: Principal = Depends(get_principal),
 ) -> api.Page[api.Provider]:
+    """Every provider for a platform administrator; the built-in one for a team owner (providers are
+    platform-owned until teams own providers)."""
     usage = ctx.providers.usage_counts()
-    part, nxt = params.page(ctx.providers.list())
+    rows = ctx.providers.list()
+    if not (principal.platform_admin or principal.request_cache.get("open")):
+        rows = [r for r in rows if r.builtin]
+    part, nxt = params.page(rows)
     return api.Page[api.Provider](items=[provider_out(ctx, r, usage) for r in part], next_cursor=nxt)
 
 
 @router.post("/providers", response_model=api.Provider, status_code=201)
 def create_provider(
-    body: api.ProviderCreate, ctx: AppContext = Depends(get_ctx), team: dict[str, Any] = Depends(get_team)
+    body: api.ProviderCreate,
+    ctx: AppContext = Depends(get_ctx),
+    team: dict[str, Any] = Depends(get_team),
+    principal: Principal = Depends(get_principal),
 ) -> api.Provider:
+    if not (principal.platform_admin or principal.request_cache.get("open")):
+        raise Forbidden("Providers are managed by platform administrators.")
     row = ctx.providers.create(body.name, body.kind, body.type, body.config)
     return provider_out(ctx, row)
 
 
 @router.get("/providers/{provider_id}", response_model=api.Provider)
-def get_provider(provider_id: str, ctx: AppContext = Depends(get_ctx)) -> api.Provider:
+def get_provider(
+    provider_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.Provider:
+    authz.require_provider(ctx, principal, provider_id)
     return provider_out(ctx, ctx.providers.get(provider_id))
 
 
 @router.patch("/providers/{provider_id}", response_model=api.Provider)
 def patch_provider(
-    provider_id: str, body: api.ProviderPatch, response: Response, ctx: AppContext = Depends(get_ctx)
+    provider_id: str,
+    body: api.ProviderPatch,
+    response: Response,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
 ) -> api.Provider:
+    authz.require_provider(ctx, principal, provider_id)
     row = ctx.providers.update(provider_id, body.config)
     if row.secrets_reset:
         response.headers["X-RAGCentre-Secrets-Reset"] = "true"
@@ -107,25 +129,44 @@ def patch_provider(
 
 
 @router.delete("/providers/{provider_id}", status_code=204)
-def delete_provider(provider_id: str, ctx: AppContext = Depends(get_ctx)) -> Response:
+def delete_provider(
+    provider_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> Response:
+    authz.require_provider(ctx, principal, provider_id)
     ctx.providers.delete(provider_id)
     return Response(status_code=204)
 
 
 @router.post("/providers/{provider_id}/test", response_model=api.ProviderTestResult, response_model_exclude_unset=True)
-def test_provider(provider_id: str, deep: bool = False, ctx: AppContext = Depends(get_ctx)) -> api.ProviderTestResult:
+def test_provider(
+    provider_id: str,
+    deep: bool = False,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> api.ProviderTestResult:
     """Check that a provider works. With ``deep=true`` a parser service also parses a sample
     document and reports which RAGCentre features its output feeds."""
+    authz.require_provider(ctx, principal, provider_id)
     return api.ProviderTestResult.model_validate(ctx.providers.test(provider_id, deep=deep))
 
 
 @router.put("/providers/{provider_id}/secrets/{key}", response_model=api.Provider)
-def set_secret(provider_id: str, key: str, body: api.SecretSet, ctx: AppContext = Depends(get_ctx)) -> api.Provider:
+def set_secret(
+    provider_id: str,
+    key: str,
+    body: api.SecretSet,
+    ctx: AppContext = Depends(get_ctx),
+    principal: Principal = Depends(get_principal),
+) -> api.Provider:
+    authz.require_provider(ctx, principal, provider_id)
     ctx.providers.set_secret(provider_id, key, env=body.env, value=body.value)
     return provider_out(ctx, ctx.providers.get(provider_id))
 
 
 @router.delete("/providers/{provider_id}/secrets/{key}", response_model=api.Provider)
-def delete_secret(provider_id: str, key: str, ctx: AppContext = Depends(get_ctx)) -> api.Provider:
+def delete_secret(
+    provider_id: str, key: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> api.Provider:
+    authz.require_provider(ctx, principal, provider_id)
     ctx.providers.delete_secret(provider_id, key)
     return provider_out(ctx, ctx.providers.get(provider_id))

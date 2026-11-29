@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from ragcentre.api import authz
+from ragcentre.api.capabilities import Capability
 from ragcentre.api.deps import get_ctx, get_principal
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.api.principal import Principal
@@ -33,8 +34,18 @@ def list_runs(
         authz.require_pipeline(ctx, principal, pipeline_id)
     # Effective "blocked" states need Python, so pull candidate rows (bounded) and filter here.
     # The page cursor is only exact for unfiltered status; acceptable for the activity view.
-    sql = "SELECT r.* FROM node_runs r WHERE 1=1"
+    # Whatever the filters, only runs of corpora in teams the caller may read are listed.
+    sql = (
+        "SELECT r.* FROM node_runs r JOIN corpora c ON c.id = r.corpus_id JOIN teams t ON t.id = c.team_id "
+        "WHERE t.status = 'active'"
+    )
     args: list[object] = []
+    readable = authz.teams_with(ctx, principal, Capability.CORPUS_READ)
+    if readable is not None:
+        if not readable:
+            return api.Page[api.NodeRun](items=[], next_cursor=None)
+        sql += f" AND c.team_id IN ({', '.join('?' for _ in readable)})"
+        args.extend(readable)
     if corpus_id:
         sql += " AND r.corpus_id = ?"
         args.append(corpus_id)
@@ -59,16 +70,20 @@ def list_runs(
 def retry_run(
     run_id: int, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
 ) -> api.NodeRun:
+    """Queue a node run again. The caller's rights are settled first; the update changes only that run."""
     from ragcentre.errors import NotFound
     from ragcentre.timeutil import now_iso
 
     authz.require_run(ctx, principal, run_id)
-    cur = ctx.db.execute(
-        "UPDATE node_runs SET status='pending', attempt=0, error_code=NULL, error_message=NULL, run_after=? WHERE id = ?",
-        (now_iso(), run_id),
-    )
-    if cur.rowcount == 0:
-        raise NotFound(f"Node run {run_id} was not found.")
+    with ctx.db.write() as conn:
+        cur = conn.execute(
+            "UPDATE node_runs SET status='pending', attempt=0, error_code=NULL, error_message=NULL, run_after=? "
+            "WHERE id = ?",
+            (now_iso(), run_id),
+        )
+        if cur.rowcount == 0:  # deleted since the check above
+            raise NotFound(f"Node run {run_id} was not found.")
     row = ctx.db.one("SELECT * FROM node_runs WHERE id = ?", (run_id,))
-    assert row is not None
+    if row is None:
+        raise NotFound(f"Node run {run_id} was not found.")
     return run_out(ctx, row)

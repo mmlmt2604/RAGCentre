@@ -24,7 +24,11 @@ def _setup(client: TestClient) -> dict:
 
 
 def _create_key(client: TestClient, csrf: str, name: str = "mcp", scope: str = "read") -> dict:
-    resp = client.post("/v1/keys", json={"name": name, "scope": scope}, headers={"X-RAGCentre-CSRF": csrf})
+    resp = client.post(
+        "/v1/keys",
+        json={"name": name, "scope": scope},
+        headers={"X-RAGCentre-CSRF": csrf, "X-RAGCentre-Team-ID": "main"},
+    )
     assert resp.status_code == 201, resp.text
     return resp.json()
 
@@ -38,13 +42,18 @@ def test_create_list_and_revoke_keys(client: TestClient) -> None:
     assert created["scope"] == "read"
     assert created["key"]
 
-    listed = client.get("/v1/keys").json()["items"]
+    listed = client.get("/v1/keys", headers={"X-RAGCentre-Team-ID": "main"}).json()["items"]
     assert [k["name"] for k in listed] == ["claude-mcp"]
     # The secret is never returned by the list.
     assert all("key" not in k for k in listed)
 
-    assert client.delete(f"/v1/keys/{created['id']}", headers={"X-RAGCentre-CSRF": csrf}).status_code == 204
-    assert client.get("/v1/keys").json()["items"] == []
+    assert (
+        client.delete(
+            f"/v1/keys/{created['id']}", headers={"X-RAGCentre-CSRF": csrf, "X-RAGCentre-Team-ID": "main"}
+        ).status_code
+        == 204
+    )
+    assert client.get("/v1/keys", headers={"X-RAGCentre-Team-ID": "main"}).json()["items"] == []
 
 
 def test_keys_endpoints_are_session_only(client: TestClient) -> None:
@@ -64,7 +73,12 @@ def test_read_key_is_confined_to_read_routes(client: TestClient) -> None:
     read = _create_key(client, body["csrf"], "mcp", "read")
     headers = {"Authorization": f"Bearer {read['key']}"}
 
-    assert client.get("/v1/auth/whoami", headers=headers).json() == {"scope": "read", "kind": "key"}
+    assert client.get("/v1/auth/whoami", headers=headers).json() == {
+        "scope": "read",
+        "kind": "key",
+        "team_id": "team-main",
+        "team_name": "main",
+    }
     assert client.get("/v1/corpora", headers=headers).status_code == 200
     # Read keys cannot read providers, admin, node runs, eval, or anything else.
     assert client.get("/v1/providers", headers=headers).status_code == 403
@@ -78,6 +92,12 @@ def test_full_key_can_manage_resources(client: TestClient) -> None:
     full = _create_key(client, body["csrf"], "cli", "full")
     headers = {"Authorization": f"Bearer {full['key']}"}
 
-    assert client.get("/v1/auth/whoami", headers=headers).json() == {"scope": "full", "kind": "key"}
-    assert client.get("/v1/providers", headers=headers).status_code == 200
+    assert client.get("/v1/auth/whoami", headers=headers).json() == {
+        "scope": "full",
+        "kind": "key",
+        "team_id": "team-main",
+        "team_name": "main",
+    }
+    # A key never manages providers, whatever its scope.
+    assert client.get("/v1/providers", headers=headers).status_code == 403
     assert client.post("/v1/corpora", json={"name": "c"}, headers=headers).status_code == 201

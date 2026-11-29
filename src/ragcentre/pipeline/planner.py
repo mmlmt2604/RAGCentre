@@ -92,7 +92,18 @@ def existing_pipeline_names(conn: sqlite3.Connection, corpus_id: str) -> set[str
 def resolve_for_corpus(ctx: AppContext, corpus_id: str, raw: Any) -> Resolution:
     with ctx.db.connection() as conn:
         names = existing_pipeline_names(conn, corpus_id)
-    return resolve_pipeline(raw, ctx.providers.by_name, names)
+    team_id = ctx.db.scalar("SELECT team_id FROM corpora WHERE id = ?", (corpus_id,))
+
+    def visible(name: str) -> Any:
+        """A provider the corpus's team may reference: platform-owned or its own. Another team's provider
+        resolves as unknown, so a pipeline cannot name it."""
+        row = ctx.providers.by_name(name)
+        if row is None:
+            return None
+        owner = ctx.db.scalar("SELECT team_id FROM providers WHERE id = ?", (row.id,))
+        return row if owner is None or owner == team_id else None
+
+    return resolve_pipeline(raw, visible, names)
 
 
 # ---- dry run --------------------------------------------------------------------------------------

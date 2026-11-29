@@ -11,10 +11,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from ragcentre.api.principal import Principal
 from ragcentre.context import AppContext
 from ragcentre.models.api import QueryResponse
 from ragcentre.pipeline.planner import create_pipeline
 from ragcentre.retrieval.budget import budget_response, passage_chars
+from teams_support import first_team
 from test_m6_ingestion import _corpus, _upload
 from test_m7_retrieval import drain
 
@@ -302,6 +304,7 @@ def test_fetch_rechecks_after_lock_wait(
     from ragcentre.api.routers import documents
 
     _, did, _, chunks = indexed
+    admin = Principal(kind="session", scope="full", user_id="u", platform_admin=True, csrf_secret="s")
     reached, resume = threading.Event(), threading.Event()
     original = documents.document_lock
 
@@ -317,9 +320,9 @@ def test_fetch_rechecks_after_lock_wait(
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="fetch") as pool:
         # Direct route execution keeps the test's barrier on the thread making the read.
         future = (
-            pool.submit(documents.get_chunk, chunks[0]["id"], 2, 2, ctx)
+            pool.submit(documents.get_chunk, chunks[0]["id"], 2, 2, ctx, admin)
             if resource == "chunk"
-            else pool.submit(documents.get_outline, did, None, ctx)
+            else pool.submit(documents.get_outline, did, None, ctx, admin)
         )
         try:
             assert reached.wait(5)
@@ -355,7 +358,9 @@ def test_populated_fetch_permissions(ctx: AppContext, client: TestClient, indexe
         )
     headers = {}
     if credential in ("read", "full"):
-        headers = {"Authorization": f"Bearer {ctx.accounts.create_key('agent-' + credential, credential)['key']}"}
+        headers = {
+            "Authorization": f"Bearer {ctx.accounts.create_key('agent-' + credential, credential, team_id=first_team(ctx))['key']}"
+        }
     elif credential == "invalid":
         headers = {"Authorization": "Bearer invalid"}
     expected = 401 if credential in ("anonymous", "invalid") else 200

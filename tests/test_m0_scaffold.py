@@ -15,6 +15,7 @@ from ragcentre.context import open_context
 from ragcentre.db.migrate import current_version, latest_version, split_statements
 from ragcentre.settings import Settings
 from ragcentre.teams import create_team
+from teams_support import first_team
 
 
 def test_health_reports_migration(client: TestClient) -> None:
@@ -70,7 +71,7 @@ def test_split_statements_handles_comments() -> None:
 def test_bearer_key(tmp_path: Path) -> None:
     ctx = open_context(Settings(data_dir=tmp_path))
     ctx.accounts.create_account("scaffold-user", "", "correct-horse-battery-staple", team_name="main")
-    key = ctx.accounts.create_key("scaffold", "full")["key"]
+    key = ctx.accounts.create_key("scaffold", "full", team_id=first_team(ctx))["key"]
     try:
         with TestClient(create_app(ctx)) as c:
             assert c.get("/v1/health").status_code == 200

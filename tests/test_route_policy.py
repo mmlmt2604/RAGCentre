@@ -23,6 +23,7 @@ from ragcentre.api.policy import POLICY, ROUTES, UI_TEMPLATE, WEBSOCKET, Policy,
 from ragcentre.api.ui import UiApp, is_api_path
 from ragcentre.context import AppContext, open_context
 from ragcentre.settings import Settings
+from teams_support import first_team
 
 # Path parameters that are names, not stored resources, so a route needs no id entry for them.
 NON_ID_PATH_PARAMS = {"key", "path"}
@@ -139,8 +140,8 @@ def ctx_with_account(tmp_path: Path) -> Iterator[tuple[AppContext, dict[str, str
             ctx,
             {
                 "session": session,
-                "full": ctx.accounts.create_key("ws-full", "full")["key"],
-                "read": ctx.accounts.create_key("ws-read", "read")["key"],
+                "full": ctx.accounts.create_key("ws-full", "full", team_id=first_team(ctx))["key"],
+                "read": ctx.accounts.create_key("ws-read", "read", team_id=first_team(ctx))["key"],
             },
         )
     finally:

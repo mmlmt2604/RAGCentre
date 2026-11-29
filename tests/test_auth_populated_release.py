@@ -11,6 +11,7 @@ from ragcentre.api.app import create_app
 from ragcentre.context import AppContext
 from ragcentre.pipeline.planner import create_pipeline
 from ragcentre.settings import Settings
+from teams_support import first_team
 from test_m6_ingestion import MD, _add_providers, _corpus, _pipeline, _upload
 from test_m7_retrieval import drain
 
@@ -25,7 +26,7 @@ def populated(ctx: AppContext, client: TestClient) -> dict[str, Any]:
     ctx.db.execute("UPDATE corpora SET active_pipeline_id = ? WHERE id = ?", (pid, cid))
     user = ctx.accounts.create_account("read-control", "", "read-control-password", team_name="main")
     token, csrf = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
-    key = ctx.accounts.create_key("populated-read", "read")
+    key = ctx.accounts.create_key("populated-read", "read", team_id=first_team(ctx))
     return {"corpus": cid, "document": doc["id"], "pipeline": pid, "token": token, "csrf": csrf, "key": key["key"]}
 
 

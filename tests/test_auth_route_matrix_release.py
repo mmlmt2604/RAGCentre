@@ -15,6 +15,7 @@ from ragcentre.api.policy import ROUTES, Policy
 from ragcentre.api.ui import is_api_path
 from ragcentre.context import AppContext, open_context
 from ragcentre.settings import Settings
+from teams_support import first_team
 
 # Explicit policy inventory. Never derive expected access from RequestGuard's allowlist.
 PUBLIC = {
@@ -111,8 +112,8 @@ def guarded(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[AppConte
     try:
         user = ctx.accounts.create_account("release-matrix", "", "release-matrix-password", team_name="main")
         session, _ = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
-        read = ctx.accounts.create_key("matrix-read", "read")["key"]
-        full = ctx.accounts.create_key("matrix-full", "full")["key"]
+        read = ctx.accounts.create_key("matrix-read", "read", team_id=first_team(ctx))["key"]
+        full = ctx.accounts.create_key("matrix-full", "full", team_id=first_team(ctx))["key"]
         yield ctx, {"session": session, "read": read, "full": full}
     finally:
         ctx.close()

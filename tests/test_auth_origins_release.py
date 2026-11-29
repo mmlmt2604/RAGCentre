@@ -67,7 +67,11 @@ def test_malformed_origin_is_http_denial_without_side_effects(ctx: AppContext, c
         "/v1/auth/setup", json={"team_name": "main", "username": "origin-user", "password": "origin-test-password"}
     ).json()["csrf"]
     before = ctx.db.scalar("SELECT COUNT(*) FROM corpora")
-    response = client.post("/v1/corpora", json={"name": "denied"}, headers={"Origin": origin, "X-RAGCentre-CSRF": csrf})
+    response = client.post(
+        "/v1/corpora",
+        json={"name": "denied"},
+        headers={"Origin": origin, "X-RAGCentre-CSRF": csrf, "X-RAGCentre-Team-ID": "main"},
+    )
     assert response.status_code == 403
     assert ctx.db.scalar("SELECT COUNT(*) FROM corpora") == before
 
@@ -93,6 +97,7 @@ def test_effective_proxy_scheme_controls_origin_and_secure_cookie(ctx: AppContex
                 "X-RAGCentre-CSRF": response.json()["csrf"],
                 "Origin": "https://public.example",
                 "X-Forwarded-Proto": "https",
+                "X-RAGCentre-Team-ID": "main",
             },
         )
         assert response.status_code == (201 if trusted else 403)
@@ -105,6 +110,8 @@ def test_matching_http_origin_accepts_protected_mutation(ctx: AppContext, base: 
             "/v1/auth/setup", json={"team_name": "main", "username": "origin-user", "password": "origin-test-password"}
         )
         response = client.post(
-            "/v1/corpora", json={"name": "allowed"}, headers={"Origin": base, "X-RAGCentre-CSRF": setup.json()["csrf"]}
+            "/v1/corpora",
+            json={"name": "allowed"},
+            headers={"Origin": base, "X-RAGCentre-CSRF": setup.json()["csrf"], "X-RAGCentre-Team-ID": "main"},
         )
         assert response.status_code == 201

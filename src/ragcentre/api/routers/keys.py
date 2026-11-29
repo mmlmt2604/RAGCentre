@@ -6,7 +6,9 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Response
 
-from ragcentre.api.deps import get_ctx, get_team, require_session
+from ragcentre.api import authz
+from ragcentre.api.deps import get_ctx, get_principal, get_team, require_session
+from ragcentre.api.principal import Principal
 from ragcentre.context import AppContext
 from ragcentre.errors import NotFound
 from ragcentre.models import api
@@ -16,15 +18,19 @@ router = APIRouter(tags=["keys"], dependencies=[Depends(require_session)])
 
 @router.get("/keys", response_model=api.Page[api.ApiKey])
 def list_keys(ctx: AppContext = Depends(get_ctx), team: dict[str, Any] = Depends(get_team)) -> api.Page[api.ApiKey]:
-    items = [api.ApiKey(**k) for k in ctx.accounts.list_keys()]
+    items = [api.ApiKey(**k) for k in ctx.accounts.list_keys(team["id"])]
     return api.Page[api.ApiKey](items=items, next_cursor=None)
 
 
 @router.post("/keys", response_model=api.ApiKeyCreated, status_code=201)
 def create_key(
-    body: api.ApiKeyCreate, ctx: AppContext = Depends(get_ctx), team: dict[str, Any] = Depends(get_team)
+    body: api.ApiKeyCreate,
+    ctx: AppContext = Depends(get_ctx),
+    team: dict[str, Any] = Depends(get_team),
+    principal: Principal = Depends(get_principal),
 ) -> api.ApiKeyCreated:
-    created = ctx.accounts.create_key(body.name, body.scope)
+    """Mint a key pinned to the team the request is addressed to."""
+    created = ctx.accounts.create_key(body.name, body.scope, team_id=team["id"], created_by_user_id=principal.user_id)
     return api.ApiKeyCreated(
         id=created["id"],
         name=created["name"],
@@ -35,7 +41,10 @@ def create_key(
 
 
 @router.delete("/keys/{key_id}", status_code=204)
-def delete_key(key_id: str, ctx: AppContext = Depends(get_ctx)) -> Response:
+def delete_key(
+    key_id: str, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
+) -> Response:
+    authz.require_key(ctx, principal, key_id)
     if not ctx.accounts.revoke_key(key_id):
         raise NotFound(f"Key {key_id} was not found.")
     return Response(status_code=204)

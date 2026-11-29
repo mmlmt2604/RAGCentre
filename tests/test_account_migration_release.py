@@ -14,6 +14,7 @@ from ragcentre.db import migrate as migration
 from ragcentre.db.connection import Database
 from ragcentre.settings import Settings
 from ragcentre.teams import create_team
+from teams_support import first_team
 
 
 def version_four(path: Path) -> Database:
@@ -134,7 +135,7 @@ def test_backup_restore_preserves_account_keys_and_sessions(tmp_path: Path) -> N
     try:
         user = source.accounts.create_account("restore-user", "Restore User", password, team_name="main")
         token, csrf = source.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
-        key = source.accounts.create_key("restore-key", "read")
+        key = source.accounts.create_key("restore-key", "read", team_id=first_team(source))
         with source.db.connection() as conn, sqlite3.connect(backup) as target:
             conn.backup(target)
     finally:

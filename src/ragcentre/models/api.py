@@ -882,6 +882,16 @@ class AuthConfig(ResponseModel):
 class WhoAmI(ResponseModel):
     scope: Literal["full", "read", "none"]
     kind: Literal["key", "session", "none"]
+    # A key's team; unset for a session, which acts in a team per request.
+    team_id: str | None = None
+    team_name: str | None = None
+
+
+class Membership(ResponseModel):
+    team_id: str
+    team_slug: str
+    team_name: str
+    role: Literal["viewer", "editor", "owner"]
 
 
 class Me(ResponseModel):
@@ -889,6 +899,8 @@ class Me(ResponseModel):
     username: str
     display_name: str
     is_platform_admin: bool
+    # Empty for a platform administrator (who reaches every team without one) and for a user not yet added to a team.
+    memberships: list[Membership] = Field(default_factory=list)
 
 
 class SetupRequest(RequestModel):

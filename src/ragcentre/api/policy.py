@@ -43,6 +43,7 @@ class RoutePolicy:
     policy: Policy
     capability: Capability | None = None
     ids: tuple[IdRef, ...] = ()
+    action: str | None = None  # what a role without the capability cannot do, for the error sentence
 
 
 WEBSOCKET: Final = "WEBSOCKET"
@@ -66,8 +67,10 @@ def _header(name: str) -> IdRef:
     return IdRef("header", name)
 
 
-def _r(method: str, template: str, policy: Policy, capability: Capability | None, *ids: IdRef) -> RoutePolicy:
-    return RoutePolicy(method, template, policy, capability, ids)
+def _r(
+    method: str, template: str, policy: Policy, capability: Capability | None, *ids: IdRef, action: str | None = None
+) -> RoutePolicy:
+    return RoutePolicy(method, template, policy, capability, ids, action)
 
 
 _PUBLIC, _SESSION, _READ, _FULL, _ADMIN = Policy.PUBLIC, Policy.SESSION_ONLY, Policy.READ, Policy.FULL, Policy.ADMIN
@@ -163,7 +166,7 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("PUT", "/v1/providers/{provider_id}/secrets/{key}", _FULL, _PROVIDERS, _PROVIDER),
     _r("DELETE", "/v1/providers/{provider_id}/secrets/{key}", _FULL, _PROVIDERS, _PROVIDER),
     _r("POST", "/v1/providers/{provider_id}/ocr-check", _FULL, _PROVIDERS, _PROVIDER),
-    _r("POST", "/v1/corpora", _FULL, _WRITE_CORPUS, _TEAM, _body("team_id")),
+    _r("POST", "/v1/corpora", _FULL, _WRITE_CORPUS, _TEAM, _body("team_id"), action="create corpora"),
     _r("PATCH", "/v1/corpora/{corpus_id}", _FULL, _WRITE_CORPUS, _CORPUS),
     _r("PATCH", "/v1/corpora/{corpus_id}/metadata-schema", _FULL, _WRITE_CORPUS, _CORPUS),
     _r("PUT", "/v1/corpora/{corpus_id}/active-pipeline", _FULL, _WRITE_CORPUS, _CORPUS, _body("pipeline_id")),
@@ -172,10 +175,10 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("GET", "/v1/pipelines/{pipeline_id}/diff", _FULL, _READ_CORPUS, _PIPELINE, _query("against")),
     _r("POST", "/v1/pipelines/{pipeline_id}/retry-failed", _FULL, _WRITE_CORPUS, _PIPELINE),
     _r("POST", "/v1/pipelines/{pipeline_id}/archive", _FULL, _WRITE_CORPUS, _PIPELINE),
-    _r("POST", "/v1/corpora/{corpus_id}/documents", _FULL, _WRITE_CORPUS, _CORPUS),
-    _r("PATCH", "/v1/documents/{document_id}", _FULL, _WRITE_CORPUS, _DOCUMENT),
-    _r("DELETE", "/v1/documents/{document_id}", _FULL, _WRITE_CORPUS, _DOCUMENT),
-    _r("PUT", "/v1/documents/{document_id}/content", _FULL, _WRITE_CORPUS, _DOCUMENT),
+    _r("POST", "/v1/corpora/{corpus_id}/documents", _FULL, _WRITE_CORPUS, _CORPUS, action="upload documents"),
+    _r("PATCH", "/v1/documents/{document_id}", _FULL, _WRITE_CORPUS, _DOCUMENT, action="edit documents"),
+    _r("DELETE", "/v1/documents/{document_id}", _FULL, _WRITE_CORPUS, _DOCUMENT, action="delete documents"),
+    _r("PUT", "/v1/documents/{document_id}/content", _FULL, _WRITE_CORPUS, _DOCUMENT, action="replace documents"),
     _r(
         "GET",
         "/v1/node-runs",

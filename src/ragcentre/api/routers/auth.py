@@ -16,6 +16,7 @@ from ragcentre.api.principal import Principal
 from ragcentre.context import AppContext
 from ragcentre.errors import InvalidCredentials, RateLimited, SetupUnavailable
 from ragcentre.models import api
+from ragcentre.teams import memberships_of
 
 router = APIRouter(tags=["auth"])
 
@@ -52,12 +53,18 @@ _limiter = _Limiter()
 _verify_sem = threading.BoundedSemaphore(4)
 
 
-def _me(user: Mapping[str, Any]) -> api.Me:
+def _me(ctx: AppContext, user: Mapping[str, Any]) -> api.Me:
+    admin = bool(user["is_platform_admin"])
+    memberships = [] if admin else memberships_of(ctx.db, user["id"]).values()
     return api.Me(
         id=user["id"],
         username=user["username"],
         display_name=user["display_name"],
-        is_platform_admin=bool(user["is_platform_admin"]),
+        is_platform_admin=admin,
+        memberships=[
+            api.Membership(team_id=m["team_id"], team_slug=m["team_slug"], team_name=m["team_name"], role=m["role"])
+            for m in memberships
+        ],
     )
 
 
@@ -94,9 +101,15 @@ def auth_config(ctx: AppContext = Depends(get_ctx)) -> api.AuthConfig:
     )
 
 
-@router.get("/auth/whoami", response_model=api.WhoAmI)
-def whoami(principal: Principal = Depends(get_principal)) -> api.WhoAmI:
-    return api.WhoAmI(scope=principal.scope, kind=principal.kind)
+@router.get("/auth/whoami", response_model=api.WhoAmI, response_model_exclude_none=True)
+def whoami(ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)) -> api.WhoAmI:
+    team = ctx.db.one("SELECT id, name FROM teams WHERE id = ?", (principal.team_id,)) if principal.team_id else None
+    return api.WhoAmI(
+        scope=principal.scope,
+        kind=principal.kind,
+        team_id=team["id"] if team is not None else None,
+        team_name=team["name"] if team is not None else None,
+    )
 
 
 @router.post("/auth/setup", response_model=api.AuthSession, status_code=201)
@@ -110,7 +123,7 @@ def setup(
     user = ctx.accounts.create_account(body.username, body.display_name, body.password, team_name=body.team_name)
     token, csrf = ctx.accounts.create_session(user["id"], expected_auth_version=user["auth_version"])
     _set_session_cookie(response, request, token)
-    return api.AuthSession(csrf=csrf, user=_me(user))
+    return api.AuthSession(csrf=csrf, user=_me(ctx, user))
 
 
 @router.post("/auth/login", response_model=api.AuthSession)
@@ -138,7 +151,7 @@ def login(
     for key in keys:
         _limiter.reset(key)
     _set_session_cookie(response, request, token)
-    return api.AuthSession(csrf=csrf, user=_me(user))
+    return api.AuthSession(csrf=csrf, user=_me(ctx, user))
 
 
 @router.post("/auth/logout", status_code=204)
@@ -166,10 +179,12 @@ def change_password(
 
 
 @router.get("/auth/me", response_model=api.Me)
-def me(ctx: AppContext = Depends(get_ctx), _: Principal = Depends(require_session)) -> api.Me:
-    user = ctx.accounts.account()
-    assert user is not None  # require_session guarantees a session, which implies an account
-    return _me(user)
+def me(ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(require_session)) -> api.Me:
+    """The signed-in user with their teams and roles."""
+    assert principal.user_id is not None  # a session principal always has a user
+    user = ctx.accounts.user(principal.user_id)
+    assert user is not None  # the session resolved against this user a moment ago
+    return _me(ctx, user)
 
 
 @router.get("/auth/csrf", response_model=api.CsrfToken)

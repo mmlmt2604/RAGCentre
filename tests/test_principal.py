@@ -6,7 +6,7 @@ import dataclasses
 
 import pytest
 
-from ragcentre.api.principal import ANONYMOUS, Principal
+from ragcentre.api.principal import Principal, anonymous
 
 
 def test_principal_is_frozen_and_hides_the_csrf_secret() -> None:
@@ -17,8 +17,8 @@ def test_principal_is_frozen_and_hides_the_csrf_secret() -> None:
 
 
 def test_team_fields_are_unset_for_every_principal_today() -> None:
-    assert ANONYMOUS.team_id is None
-    assert ANONYMOUS.platform_admin is False
+    assert anonymous().team_id is None
+    assert anonymous().platform_admin is False
 
 
 @pytest.mark.parametrize(
