@@ -19,6 +19,7 @@ from ragcentre.models import api
 from ragcentre.ocr import addresses, discovery, monitor, probe
 from ragcentre.providers.parsers import http as parser_http
 from ragcentre.settings import Settings
+from ragcentre.teams import create_team
 
 READ = "RAGCentre OCR check. This page is a scanned image. PUMP 4827. four bolts, inlet valve, pressure."
 URL = "http://docling:8701"
@@ -99,7 +100,9 @@ class World:
         self.now = 1000.0
         self.pending: list[Callable[[], None]] = []
         self.client_options: list[dict[str, Any]] = []
+        settings.setdefault("egress_allow", ("docling", "host.docker.internal", "gpu-box", "localhost"))
         self.ctx: AppContext = open_context(Settings(data_dir=tmp, **settings), http_client_factory=self.client)
+        create_team(self.ctx.db, "ocr-fixture")
         self.monitor = monitor.OcrMonitor(
             self.ctx, clock=lambda: self.now, spawn=self.pending.append, container=container
         )

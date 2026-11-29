@@ -96,6 +96,7 @@ def test_store_immutable_config_returns_409_and_connections_stay_mutable(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    ctx.settings = replace(ctx.settings, egress_allow=("localhost", "elsewhere"))
     spec = registry._store_spec(FAKE)
     types = {**registry.provider_types(), spec.key: spec}
     monkeypatch.setattr(registry, "provider_types", lambda: types)

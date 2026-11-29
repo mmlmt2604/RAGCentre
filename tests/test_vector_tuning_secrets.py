@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -25,12 +26,14 @@ CASES = [
 @pytest.mark.parametrize(("adapter", "config", "secret", "tuning"), CASES, ids=[case[0] for case in CASES])
 def test_search_tuning_preserves_credentials_but_destination_changes_reset_them(
     client: TestClient,
+    ctx: AppContext,
     monkeypatch: pytest.MonkeyPatch,
     adapter: str,
     config: dict[str, Any],
     secret: str,
     tuning: dict[str, Any],
 ) -> None:
+    ctx.settings = replace(ctx.settings, egress_allow=("127.0.0.1", "localhost"))
     monkeypatch.setenv("RAGCENTRE_PROVIDER_VECTOR_TEST_KEY", "fixture-credential")
     created = client.post(
         "/v1/providers",

@@ -57,7 +57,7 @@ class Profile:
 
 
 PROFILES = (
-    Profile("sqlite_file", "sqlite_vec", "sqlite_vec", {"path": "workflow.sqlite"}),
+    Profile("sqlite_file", "sqlite_vec", "sqlite_vec", {}),
     Profile("qdrant_embedded", "qdrant", "qdrant_client", {"path": "workflow-qdrant"}),
     Profile(
         "qdrant_server",
@@ -67,7 +67,7 @@ PROFILES = (
         endpoint_default="http://127.0.0.1:56333",
         endpoint_key="url",
     ),
-    Profile("chroma_local", "chroma", "chromadb", {"mode": "local", "path": "workflow-chroma"}),
+    Profile("chroma_local", "chroma", "chromadb", {"mode": "local"}),
     Profile(
         "chroma_http",
         "chroma",
@@ -564,7 +564,12 @@ def opened_workflow(profile: Profile, endpoint: str | None, ctx: AppContext, cli
             from ragcentre.stores.registry import vector_store_types
 
             spec = vector_store_types()[profile.adapter]
-            cleanup_store = spec.factory(spec.config_model.model_validate(config), secrets, ctx.settings.data_dir)
+            if profile.adapter == "http":
+                cleanup_store = ctx.providers.store(provider["id"])
+            else:
+                cleanup_store = spec.factory(
+                    spec.config_model.model_validate(provider["config"]), secrets, ctx.settings.data_dir
+                )
             try:
                 names = {sentinel} | {
                     row["physical_name"]

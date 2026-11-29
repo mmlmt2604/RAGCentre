@@ -10,6 +10,7 @@ import httpx
 import pytest
 import uvicorn
 
+from ragcentre.providers.egress import checked_http_client
 from ragcentre.stores.base import StoreError
 from ragcentre.stores.http import HttpStore
 from ragcentre.testing.vector_store_contract import VectorStoreContract
@@ -46,7 +47,11 @@ def shim_url(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 class TestHttpStoreNetwork(VectorStoreContract):
     @pytest.fixture
     def store(self, shim_url: str) -> Iterator[HttpStore]:
-        store = HttpStore.connect(shim_url, api_key="network-test-key")
+        store = HttpStore.connect(
+            shim_url,
+            api_key="network-test-key",
+            http_client_factory=lambda **kw: checked_http_client(("127.0.0.1",), **kw),
+        )
         yield store
         store.close()
 
@@ -55,7 +60,9 @@ def test_info_is_public_but_data_access_requires_auth(shim_url: str) -> None:
     with httpx.Client(base_url=shim_url) as client:
         assert client.get("/info").status_code == 200
         assert client.get("/health").status_code == 401
-    store = HttpStore.connect(shim_url, api_key="wrong-key")
+    store = HttpStore.connect(
+        shim_url, api_key="wrong-key", http_client_factory=lambda **kw: checked_http_client(("127.0.0.1",), **kw)
+    )
     try:
         with pytest.raises(StoreError, match="401"):
             store.healthcheck()

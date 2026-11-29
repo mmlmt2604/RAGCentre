@@ -376,7 +376,7 @@ def test_switch_active_vector_database_reuses_upstream(workflow: Workflow) -> No
     w = workflow
     corpus = w.corpus()
     doc = w.upload(corpus, "apricot")
-    create_store(w.client, "sqlite_vec", "workflow-baseline", {"path": "baseline.sqlite", "prefix": w.prefix})
+    create_store(w.client, "sqlite_vec", "workflow-baseline", {"prefix": w.prefix})
     baseline = w.build(corpus, store="workflow-baseline", name="baseline")
     config = pipeline_config(w.provider["name"], name="candidate")
     plan = body(w.client.post(f"/v1/corpora/{corpus}/pipelines", params={"dry_run": "true"}, json=config))

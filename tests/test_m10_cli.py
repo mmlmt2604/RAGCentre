@@ -36,7 +36,13 @@ def _free_port() -> int:
 @pytest.fixture
 def server(tmp_path: Path, fakes: FakeServices) -> Iterator[str]:
     """A real uvicorn server with workers, on a free port, with a fresh data directory."""
-    settings = Settings(data_dir=tmp_path / "data", workers=2, idle_sleep_seconds=0.05, max_idle_sleep_seconds=0.1)
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        workers=2,
+        idle_sleep_seconds=0.05,
+        max_idle_sleep_seconds=0.1,
+        egress_allow=("127.0.0.1", "embedder.test", "llm.test", "parser.test", "reranker.test", "chunker.test"),
+    )
     ctx = open_context(settings, http_client_factory=fakes.client_factory)
     create_team(ctx.db, "main")
     ctx.start_workers(settings.workers)
