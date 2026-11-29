@@ -172,7 +172,7 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("GET", "/v1/ocr-services", _ADMIN, _SYSTEM),
     _r("POST", "/v1/ocr-services/scan", _ADMIN, _SYSTEM),
     _r("GET", "/v1/provider-types", _READ, None),
-    _r("GET", "/v1/providers", _READ, _READ_CORPUS, _TEAM),
+    _r("GET", "/v1/providers", _FULL, Capability.PROVIDERS_READ, _TEAM),
     _r("GET", "/v1/shared-providers", _ADMIN, Capability.SHARED_PROVIDERS_MANAGE),
     _r("POST", "/v1/shared-providers", _ADMIN, Capability.SHARED_PROVIDERS_MANAGE),
     _r(
@@ -192,7 +192,7 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
         _path("team_id"),
     ),
     _r("POST", "/v1/providers", _FULL, _PROVIDERS, _TEAM),
-    _r("GET", "/v1/providers/{provider_id}", _READ, _READ_CORPUS, _PROVIDER),
+    _r("GET", "/v1/providers/{provider_id}", _FULL, Capability.PROVIDERS_READ, _PROVIDER),
     _r("PATCH", "/v1/providers/{provider_id}", _FULL, _PROVIDERS, _PROVIDER),
     _r("DELETE", "/v1/providers/{provider_id}", _FULL, _PROVIDERS, _PROVIDER),
     _r("POST", "/v1/providers/{provider_id}/test", _FULL, _PROVIDERS, _PROVIDER),

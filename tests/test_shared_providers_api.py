@@ -30,7 +30,7 @@ def test_shared_summary_and_management_boundaries(audit_world: World) -> None:
         == w.call("a_owner", "GET", missing).content
     )
     assert w.call("admin", "PUT", f"{path}/teams/{w.teams['a']['id']}").status_code == 204
-    for caller in ("a_owner", "a_editor", "a_viewer", "key_a_read", "key_a_full"):
+    for caller in ("a_owner", "a_editor", "a_viewer"):
         detail = w.call(caller, "GET", path)
         assert detail.status_code == 200, detail.text
         assert set(detail.json()) == SUMMARY_KEYS

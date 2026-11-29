@@ -29,8 +29,6 @@ PUBLIC = {
 }
 READ = {
     ("GET", "/v1/provider-types"),
-    ("GET", "/v1/providers"),
-    ("GET", "/v1/providers/{provider_id}"),
     ("GET", "/v1/teams"),
     ("GET", "/v1/corpora"),
     ("GET", "/v1/corpora/{corpus_id}"),
@@ -55,6 +53,8 @@ SESSION_ONLY = {
     ("DELETE", "/v1/keys/{key_id}"),
 }
 FULL_ONLY = {
+    ("GET", "/v1/providers"),
+    ("GET", "/v1/providers/{provider_id}"),
     ("GET", "/v1/shared-providers"),
     ("POST", "/v1/shared-providers"),
     ("PUT", "/v1/providers/{provider_id}/teams/{team_id}"),

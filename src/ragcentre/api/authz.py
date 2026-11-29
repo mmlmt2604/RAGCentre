@@ -48,6 +48,7 @@ _DEFAULT_ACTIONS: Final = {
     Capability.CORPUS_READ: "read this team's data",
     Capability.QUERY: "query this team's corpora",
     Capability.CORPUS_WRITE: "change corpora, documents, pipelines and evaluations",
+    Capability.PROVIDERS_READ: "read providers",
     Capability.PROVIDERS_MANAGE: "manage providers",
     Capability.MEMBERS_MANAGE: "manage members",
     Capability.KEYS_MANAGE: "manage other members' API keys",

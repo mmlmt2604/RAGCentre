@@ -16,6 +16,7 @@ class Capability(StrEnum):
     CORPUS_READ = "corpus:read"  # read corpora, documents, pipelines, runs, evaluation, and download originals
     QUERY = "query"
     CORPUS_WRITE = "corpus:write"  # corpora, documents, pipelines, runs, evaluation
+    PROVIDERS_READ = "providers:read"
     PROVIDERS_MANAGE = "providers:manage"
     MEMBERS_MANAGE = "members:manage"
     KEYS_MANAGE = "keys:manage"
@@ -29,7 +30,7 @@ class Capability(StrEnum):
 
 _C = Capability
 _READ: Final = frozenset({_C.CORPUS_READ, _C.QUERY})
-_VIEWER: Final = _READ | {_C.KEYS_OWN}
+_VIEWER: Final = _READ | {_C.KEYS_OWN, _C.PROVIDERS_READ}
 _EDITOR: Final = _VIEWER | {_C.CORPUS_WRITE}
 _OWNER: Final = _EDITOR | {_C.PROVIDERS_MANAGE, _C.MEMBERS_MANAGE, _C.KEYS_MANAGE, _C.AUDIT_READ}
 

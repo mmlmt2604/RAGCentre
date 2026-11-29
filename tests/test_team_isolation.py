@@ -415,7 +415,7 @@ def _expect_key(who: str, case: Case) -> tuple[int | None, str | None]:
         return 403, "forbidden"
     if (case.method, case.template) in SESSION_ONLY:
         return 403, "forbidden"  # keys never manage keys
-    if case.kind in {"platform", "provider"} or case.needs > EDITOR:
+    if case.template.startswith("/v1/providers") or case.kind in {"platform", "provider"} or case.needs > EDITOR:
         return 403, "forbidden"
     if not own:
         return (400, "team_conflict") if case.kind == "collection" else (404, "not_found")
