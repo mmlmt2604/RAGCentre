@@ -214,8 +214,8 @@ def set_member_role(db: Database, team_id: str, user_id: str, role: str) -> str:
 def remove_member(
     db: Database, team_id: str, user_id: str, *, source: Literal["local", "idp"] = "local"
 ) -> list[dict[str, Any]]:
-    """Remove a membership source. A user left with no membership in the team also loses the API keys they
-    made for it, in the same transaction; those are returned. ``NotFound`` when there is no such membership;
+    """Remove a membership source. Removing an IdP grant or the final source revokes the user's keys in
+    the same transaction, returning their metadata. ``NotFound`` when there is no such membership;
     removing the last owner is refused (``Conflict``)."""
     with db.write() as conn:
         owners_before = active_owner_count(conn, team_id)
@@ -228,7 +228,7 @@ def remove_member(
         still = conn.execute(
             "SELECT 1 FROM team_memberships WHERE team_id = ? AND user_id = ?", (team_id, user_id)
         ).fetchone()
-        return [] if still is not None else revoke_keys_of_user(conn, user_id, team_id)
+        return [] if still is not None and source == "local" else revoke_keys_of_user(conn, user_id, team_id)
 
 
 def list_members(db: Database, team_id: str) -> list[dict[str, Any]]:

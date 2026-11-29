@@ -299,3 +299,20 @@ def test_promoting_a_read_key_creator_does_not_widen_scope(env: Env) -> None:
     identity = caller.get("/auth/whoami").json()
     assert identity["scope"] == identity["effective_scope"] == "read" and identity["role_cap"] == "owner"
     assert caller.post("/corpora", json={"name": "no"}).status_code == 403
+
+
+def test_removing_an_idp_grant_revokes_keys_even_with_a_local_grant(env: Env) -> None:
+    from ragcentre.teams import remove_member
+
+    team = env.create_team("a")
+    member = env.onboard("member", team["id"], "editor")
+    user_id = member.get("/auth/me").json()["id"]
+    env.ctx.db.execute(
+        "INSERT INTO team_memberships (team_id, user_id, role, source, created_at) VALUES (?, ?, 'editor', 'idp', ?)",
+        (team["id"], user_id, after(0)),
+    )
+    key = _mint(member, "a", "full")
+    revoked = remove_member(env.ctx.db, team["id"], user_id, source="idp")
+    assert [k["id"] for k in revoked] == [key["id"]]
+    assert env.key(key["key"]).get("/corpora").status_code == 401
+    assert member.get("/corpora", team="a").status_code == 200
