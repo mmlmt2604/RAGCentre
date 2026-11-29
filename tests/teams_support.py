@@ -153,10 +153,25 @@ def schema_tables() -> list[str]:
     return names
 
 
+# The audit tables are written by design when a call is denied, so a snapshot of "everything else" leaves them
+# out and ``audit_events`` is asserted on separately.
+AUDIT_TABLES = ("audit_events", "team_query_counts")
+
+
+def audit_rows(ctx: AppContext, after: int = 0) -> list[dict[str, Any]]:
+    """The audit events written after event ``after`` (the highest id before the call under test)."""
+    return [dict(r) for r in ctx.db.all("SELECT * FROM audit_events WHERE id > ? ORDER BY id", (after,))]
+
+
+def last_audit_id(ctx: AppContext) -> int:
+    return int(ctx.db.scalar("SELECT coalesce(MAX(id), 0) FROM audit_events"))
+
+
 def snapshot(ctx: AppContext) -> dict[str, list[tuple[Any, ...]]]:
-    """Every row of every schema table, so a denied call can be shown to change nothing (rows, not counts)."""
+    """Every row of every schema table except the audit tables, so a denied call can be shown to change
+    nothing (rows, not counts)."""
     result: dict[str, list[tuple[Any, ...]]] = {}
-    for table in schema_tables():
+    for table in (t for t in schema_tables() if t not in AUDIT_TABLES):
         columns = [c["name"] for c in ctx.db.all(f"PRAGMA table_info({table})")]
         keep = [c for c in columns if (table, c) not in _BOOKKEEPING]
         rows = ctx.db.all(f"SELECT {', '.join(keep)} FROM {table}")

@@ -68,6 +68,12 @@ class Access:
     capabilities: frozenset[Capability]
 
 
+def _deny(principal: Principal, team_id: str | None) -> None:
+    """Note that this request is about to be refused, and which team the refused resource belongs to
+    (``None`` when it resolves to none). The error handler records it after the response is built."""
+    principal.request_cache["denied_team"] = team_id
+
+
 def _route(principal: Principal) -> RoutePolicy | None:
     route: RoutePolicy | None = principal.request_cache.get("route")
     return route
@@ -149,8 +155,10 @@ def authorize(
         capability = route.capability
         action = action or route.action
     if access.status == "archived":
+        _deny(principal, access.team_id)
         raise TeamArchived(f"Team {access.slug} is archived. A platform administrator can unarchive it.")
     if capability is not None and capability not in access.capabilities:
+        _deny(principal, access.team_id)
         raise forbidden(access, capability, principal, action)
 
 
@@ -217,6 +225,11 @@ def team_of_run(ctx: AppContext, run_id: str | int, kind: RunKind = "node") -> s
     )
 
 
+def team_of_provider(ctx: AppContext, provider_id: str) -> str | None:
+    """The team that owns a provider, or ``None`` for a platform-owned one (or a missing one)."""
+    return _team_of(ctx, "SELECT team_id FROM providers WHERE id = ?", provider_id)
+
+
 def team_of_chunk(ctx: AppContext, chunk_id: str) -> str | None:
     return _team_of(
         ctx,
@@ -231,10 +244,12 @@ def _require(ctx: AppContext, principal: Principal, team_id: str | None, message
         raise NotFound(message)
     access = access_in(ctx, principal, team_id)
     if access is None:
+        _deny(principal, team_id)
         raise NotFound(message)
     cache = principal.request_cache
     bound = cache.get("team_id")
     if bound is not None and bound != team_id:
+        _deny(principal, team_id)
         raise NotFound(message)
     authorize(principal, access)
     cache["team_id"] = team_id
@@ -290,6 +305,7 @@ def require_key(ctx: AppContext, principal: Principal, key_id: str) -> str | Non
         raise NotFound(message)
     if key["team_id"] is None:
         if not (principal.platform_admin or _is_open(ctx, principal)):
+            _deny(principal, None)
             raise NotFound(message)
         return None
     return _require(ctx, principal, key["team_id"], message)
@@ -315,6 +331,7 @@ def require_provider(ctx: AppContext, principal: Principal, provider_id: str, *,
     if not teams_with(ctx, principal, capability):
         raise forbidden(None, capability, principal, route.action if route else None)
     if BUILTIN_PROVIDERS.get(row["name"]) != (row["kind"], row["type"]):
+        _deny(principal, None)
         raise NotFound(message)
     if route is None or route.method != "GET":
         raise Forbidden("Built-in providers are managed by platform administrators.")
@@ -373,6 +390,8 @@ def resolve_team(
         assert principal.team_id is not None  # the guard refuses a key with no team
         team = _team_row(ctx, principal, principal.team_id)
         if team is None or (selector and selector not in (team["id"], team["slug"])):
+            named = find_team(ctx.db, selector) if selector else None
+            _deny(principal, named["id"] if named is not None else None)
             raise TeamConflict(
                 f"This key belongs to one team. The {TEAM_HEADER} header names a different team, so leave it out."
             )
@@ -381,9 +400,11 @@ def resolve_team(
             raise _choose(ctx, principal)
         team = find_team(ctx.db, selector)
         if team is None or access_in(ctx, principal, team["id"]) is None:
+            _deny(principal, team["id"] if team is not None else None)
             raise NotFound(f"Team {selector!r} was not found.")
     access = access_in(ctx, principal, team["id"])
     if access is None:  # a key's own team vanished between the two reads
+        _deny(principal, team["id"])
         raise NotFound(f"Team {selector!r} was not found.")
     authorize(principal, access)
     principal.request_cache["team_id"] = team["id"]

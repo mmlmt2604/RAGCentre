@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Final
 from ragcentre.timeutil import after, now_iso
 
 if TYPE_CHECKING:
+    from ragcentre.api.policy import RoutePolicy
     from ragcentre.api.principal import Principal
     from ragcentre.context import AppContext
 
@@ -295,6 +296,22 @@ def record(
         # The type and the action name only: a refused value must not reach the log either.
         log.warning("audit write failed", extra={"error": type(exc).__name__, "action": str(action)[:64]})
         return False
+
+
+def record_denied(
+    ctx: AppContext,
+    principal: Principal,
+    outcome: Outcome,
+    *,
+    team_id: str | None,
+    route: RoutePolicy | None,
+) -> bool:
+    """Record that an authenticated caller was refused. An anonymous caller is never recorded: it has no
+    identity to attribute the call to, and any client could flood the log with such calls."""
+    if principal.kind == "none":
+        return False
+    target = route_target(route.method, route.template) if route is not None else None
+    return record(ctx, Actor.of(principal), Action.DENIED, team_id=team_id, target=target, outcome=outcome)
 
 
 def route_target(method: str, template: str) -> Target | None:

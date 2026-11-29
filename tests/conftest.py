@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from audit_support import audit_world, fresh_audit_limits  # noqa: F401  (fixtures for the audit tests)
 from ragcentre.api.app import create_app
 from ragcentre.context import AppContext, open_context
 from ragcentre.settings import Settings

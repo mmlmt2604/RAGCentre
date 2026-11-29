@@ -10,12 +10,13 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette._utils import get_route_path
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
-from ragcentre import __version__
+from ragcentre import __version__, audit
 from ragcentre.api import authz
 from ragcentre.api.capabilities import PLATFORM_ONLY
 from ragcentre.api.policy import POLICY, WEBSOCKET, Policy, PolicyTable, RoutePolicy
@@ -23,7 +24,7 @@ from ragcentre.api.principal import NONE, READ, Principal, csrf_valid, resolve_p
 from ragcentre.api.routers import ROUTERS
 from ragcentre.api.ui import UiApp, is_api_path
 from ragcentre.context import AppContext
-from ragcentre.errors import ErrorCode, RagError
+from ragcentre.errors import ErrorCode, Forbidden, RagError, TeamArchived, TeamConflict
 from ragcentre.logs import redact
 
 log = logging.getLogger("ragcentre.api")
@@ -51,9 +52,33 @@ def error_response(status: int, code: str, message: str, details: dict[str, Any]
     )
 
 
-def _rag_error(_: Request, exc: Exception) -> JSONResponse:
+def _record_denied(request: Request, exc: RagError) -> None:
+    """Write the audit row for a call authorization refused. Nothing here can change the response."""
+    try:
+        ctx: AppContext | None = request.app.state.ctx
+        principal: Principal | None = request.scope.get("ragcentre_principal")
+        if ctx is None or principal is None:
+            return
+        cache = principal.request_cache
+        # ``authz`` marks the refusals it makes; a 403 or a team conflict raised anywhere else is a denial too.
+        if "denied_team" not in cache and not isinstance(exc, (Forbidden, TeamArchived, TeamConflict)):
+            return
+        audit.record_denied(
+            ctx,
+            principal,
+            audit.Outcome(exc.error_code.value),
+            team_id=cache.get("denied_team", cache.get("team_id")),
+            route=cache.get("route"),
+        )
+    except Exception:
+        log.exception("denied call was not audited")
+
+
+def _rag_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RagError)
-    return error_response(exc.http_status, exc.error_code.value, exc.message, exc.details)
+    response = error_response(exc.http_status, exc.error_code.value, exc.message, exc.details)
+    _record_denied(request, exc)
+    return response
 
 
 def _validation_error(_: Request, exc: Exception) -> JSONResponse:
@@ -110,8 +135,11 @@ class RequestGuard:
         return self.policy.lookup(method, path)
 
     @staticmethod
-    def _refusal(principal: Principal, entry: RoutePolicy | None, headers: Headers) -> JSONResponse | None:
-        """The refusal for a credential-level problem, or ``None`` when the request may continue."""
+    def _refusal(
+        principal: Principal, entry: RoutePolicy | None, headers: Headers
+    ) -> tuple[JSONResponse, audit.Outcome | None] | None:
+        """The refusal for a credential-level problem and the audit outcome of a denial, or ``None`` when the
+        request may continue. An unauthenticated refusal has no outcome: it is not audited."""
         if principal.scope == NONE:
             if headers.get("authorization", "").lower().startswith("bearer "):
                 response = error_response(401, ErrorCode.UNAUTHORIZED.value, "This key is unknown or was revoked.")
@@ -122,18 +150,22 @@ class RequestGuard:
                     "Authentication required. Send 'Authorization: Bearer <key>' or sign in.",
                 )
             response.headers["WWW-Authenticate"] = "Bearer"
-            return response
+            return response, None
         if (
             principal.kind == "key"
             and principal.scope == READ
             and not (entry is not None and entry.policy is Policy.READ)
         ):
-            return error_response(
+            response = error_response(
                 403, ErrorCode.READ_ONLY_TOKEN.value, "This key can read but cannot access this route."
             )
+            return response, audit.Outcome.READ_ONLY_KEY
         if entry is not None and entry.capability in PLATFORM_ONLY and not principal.platform_admin:
             error = authz.forbidden(None, entry.capability, principal, entry.action)
-            return error_response(error.http_status, error.error_code.value, error.message)
+            return (
+                error_response(error.http_status, error.error_code.value, error.message),
+                audit.Outcome.FORBIDDEN,
+            )
         return None
 
     async def _websocket(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -193,9 +225,14 @@ class RequestGuard:
         if not public and not self.ctx.accounts.has_accounts():
             principal.request_cache["open"] = principal.kind == "none"  # first run: nothing to protect yet
         elif not public:
-            denied = self._refusal(principal, entry, headers)
-            if denied is not None:
+            refusal = self._refusal(principal, entry, headers)
+            if refusal is not None:
+                denied, outcome = refusal
                 await denied(scope, receive, send)
+                if outcome is not None:
+                    await run_in_threadpool(
+                        audit.record_denied, self.ctx, principal, outcome, team_id=None, route=entry
+                    )
                 return
 
         if (

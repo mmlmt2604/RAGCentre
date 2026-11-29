@@ -33,7 +33,9 @@ from ragcentre.testing.fakes import FakeServices
 from teams_support import (
     World,
     add_member,
+    audit_rows,
     build_world,
+    last_audit_id,
     login,
     remove_member,
     seed_user,
@@ -59,7 +61,13 @@ def uniq(prefix: str = "n") -> str:
 def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
     fakes = FakeServices()
     ctx = open_context(
-        Settings(data_dir=tmp_path_factory.mktemp("isolation"), workers=0, discovery_urls="off"),
+        # The cap on denied rows would hide rows from the checks below; it has its own tests.
+        Settings(
+            data_dir=tmp_path_factory.mktemp("isolation"),
+            workers=0,
+            discovery_urls="off",
+            audit_denied_per_minute=1_000_000,
+        ),
         http_client_factory=fakes.client_factory,
     )
     _add_providers(ctx)
@@ -416,11 +424,23 @@ def test_every_route_for_every_principal(world: World, scenes: dict[str, Scene],
         assert response.status_code in case.ok, (case.id, who, response.status_code, response.text[:300])
         return
     scene = scenes["a"]
-    before = snapshot(world.ctx)
+    before, audit_before = snapshot(world.ctx), last_audit_id(world.ctx)
     response = request_for(world, who, case, scene)
     assert response.status_code == status, (case.id, who, response.status_code, response.text[:300])
     assert response.json()["error"]["code"] == code, (case.id, who, response.text[:300])
-    assert snapshot(world.ctx) == before, "a denied call must not change any row"
+    assert snapshot(world.ctx) == before, "a denied call must not change any row outside the audit tables"
+    # The audit tables gain exactly one `denied` row for an authenticated caller that authorization refused,
+    # and nothing for a caller with no credential or a refusal that is not a denial (a key on a session route).
+    recorded = audit_rows(world.ctx, audit_before)
+    if status in {400, 403, 404}:
+        assert len(recorded) == 1, (case.id, who, recorded)
+        row = recorded[0]
+        assert (row["action"], row["outcome"], row["target_type"]) == ("denied", code, "route"), row
+        assert row["actor_kind"] == ("key" if who.startswith("key_") else "session"), row
+        assert row["team_id"] in {None, world.teams["a"]["id"]}, row
+    else:
+        assert recorded == [], (case.id, who, recorded)
+    assert world.ctx.db.scalar("SELECT COUNT(*) FROM team_query_counts WHERE count < 1") == 0
 
 
 def test_viewer_is_told_what_they_are_and_who_can(world: World, scenes: dict[str, Scene]) -> None:
