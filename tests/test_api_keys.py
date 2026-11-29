@@ -55,7 +55,12 @@ def test_keys_endpoints_are_session_only(client: TestClient) -> None:
     full = _create_key(client, csrf, "cli", "full")
     headers = {"Authorization": f"Bearer {full['key']}"}
     # A full key is also rejected: key management is a browser-session action.
-    assert client.get("/v1/keys", headers=headers).status_code == 403
+    denied = client.get("/v1/keys", headers=headers)
+    assert denied.status_code == 403
+    assert denied.json()["error"] == {
+        "code": "forbidden",
+        "message": "This key cannot manage personal API keys. Viewers, editors and owners can, signed in with a browser session.",
+    }
 
 
 def test_read_key_is_confined_to_read_routes(client: TestClient) -> None:

@@ -42,6 +42,7 @@ _WHO: Final = {
     Capability.CORPUS_READ: "Viewers, editors and owners",
     Capability.QUERY: "Viewers, editors and owners",
     Capability.CORPUS_WRITE: "Editors and owners",
+    Capability.KEYS_OWN: "Viewers, editors and owners",
 }
 _DEFAULT_ACTIONS: Final = {
     Capability.CORPUS_READ: "read this team's data",
