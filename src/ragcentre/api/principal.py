@@ -57,31 +57,6 @@ class Principal:
 ANONYMOUS: Final = Principal(kind="none", scope=NONE)
 
 
-# The read-scope allowlist from docs/plans/agent-access.md §6. A read key can list/read corpora,
-# documents and pipeline status, and query; everything else is 403 read_only_token. Route templates
-# are compiled to regexes because the guard runs before routing and only sees the concrete path.
-_READ_ALLOWED: list[tuple[str, re.Pattern[str]]] = [
-    ("GET", re.compile(r"^/v1/health$")),
-    ("GET", re.compile(r"^/v1/auth/whoami$")),
-    ("GET", re.compile(r"^/v1/corpora$")),
-    ("GET", re.compile(r"^/v1/corpora/[^/]+$")),
-    ("GET", re.compile(r"^/v1/corpora/[^/]+/documents$")),
-    ("GET", re.compile(r"^/v1/corpora/[^/]+/pipelines$")),
-    ("GET", re.compile(r"^/v1/documents/[^/]+$")),
-    ("GET", re.compile(r"^/v1/documents/[^/]+/chunks$")),
-    ("GET", re.compile(r"^/v1/documents/[^/]+/content$")),
-    ("GET", re.compile(r"^/v1/documents/[^/]+/parsed$")),
-    ("GET", re.compile(r"^/v1/documents/[^/]+/outline$")),
-    ("GET", re.compile(r"^/v1/chunks/[^/]+$")),
-    ("GET", re.compile(r"^/v1/pipelines/[^/]+/status$")),
-    ("POST", re.compile(r"^/v1/corpora/[^/]+/query$")),
-]
-
-
-def read_scope_allows(method: str, path: str) -> bool:
-    return any(m == method and pattern.match(path) for m, pattern in _READ_ALLOWED)
-
-
 def _session_token(headers: Headers) -> str | None:
     raw = headers.get("cookie")
     if not raw:

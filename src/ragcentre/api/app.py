@@ -15,7 +15,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ragcentre import __version__
-from ragcentre.api.principal import NONE, READ, csrf_valid, read_scope_allows, resolve_principal
+from ragcentre.api.policy import POLICY, Policy, PolicyTable, RoutePolicy
+from ragcentre.api.principal import NONE, READ, csrf_valid, resolve_principal
 from ragcentre.api.routers import ROUTERS
 from ragcentre.api.ui import UiApp, is_api_path
 from ragcentre.context import AppContext
@@ -82,28 +83,24 @@ class RequestGuard:
     """Authenticate before routing and bound the body before request parsing.
 
     Resolves one of three credential types to a principal: the legacy ``RAGCENTRE_API_TOKEN``
-    (full), a named API key (read or full), or a browser session cookie (full). A read-scoped key is
-    confined to the read allowlist in :mod:`ragcentre.api.principal`.
+    (full), a named API key (read or full), or a browser session cookie (full). What each route
+    requires is read from the policy table in :mod:`ragcentre.api.policy`.
     """
 
-    def __init__(self, app: ASGIApp, ctx: AppContext) -> None:
+    def __init__(self, app: ASGIApp, ctx: AppContext, policy: PolicyTable = POLICY) -> None:
         self.app = app
         self.ctx = ctx
+        self.policy = policy
         self.limit = ctx.settings.max_upload_bytes
 
-    @staticmethod
-    def _is_public(scope: Scope) -> bool:
+    def _entry(self, scope: Scope, method: str) -> RoutePolicy | None:
+        """The table entry for this request. A path with empty or dot segments or an encoded slash
+        matches no entry, so it is never public and never reachable with a read key."""
         path = get_route_path(scope)
         raw_path = scope.get("raw_path", b"").lower()
         if "//" in path or "\\" in path or {".", ".."}.intersection(path.split("/")) or b"%2f" in raw_path:
-            return False
-        if is_api_path(path):
-            method = scope["method"]
-            if method == "GET" and path in {"/v1/health", "/v1/auth/config", "/v1/auth/whoami"}:
-                return True
-            return method == "POST" and path in {"/v1/auth/login", "/v1/auth/setup"}
-        # Every API route is under /v1. Read-only paths outside it serve the built UI.
-        return bool(path.startswith("/") and scope["method"] in {"GET", "HEAD"})
+            return None
+        return self.policy.lookup(method, path)
 
     def _auth_required(self) -> bool:
         return self.ctx.settings.api_token is not None or self.ctx.accounts.has_accounts()
@@ -132,7 +129,8 @@ class RequestGuard:
         path = get_route_path(scope)
         principal = resolve_principal(self.ctx, headers)
         scope["ragcentre_principal"] = principal
-        public = self._is_public(scope)
+        entry = self._entry(scope, scope["method"])
+        public = entry is not None and entry.policy is Policy.PUBLIC
 
         if not public and self._auth_required():
             if principal.scope == NONE:
@@ -144,7 +142,7 @@ class RequestGuard:
                 response.headers["WWW-Authenticate"] = "Bearer"
                 await response(scope, receive, send)
                 return
-            if principal.scope == READ and not read_scope_allows(scope["method"], path):
+            if principal.scope == READ and not (entry is not None and entry.policy is Policy.READ):
                 await error_response(
                     403, ErrorCode.READ_ONLY_TOKEN.value, "This key can read but cannot access this route."
                 )(scope, receive, send)

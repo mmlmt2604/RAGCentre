@@ -153,7 +153,7 @@ def _compile(template: str) -> re.Pattern[str]:
     for param in re.finditer(r"\{\w+(:path)?\}", template):
         pattern += re.escape(template[end : param.start()]) + (".*" if param.group(1) else "[^/]+")
         end = param.end()
-    return re.compile(pattern + re.escape(template[end:]))
+    return re.compile(pattern + re.escape(template[end:]), re.DOTALL)
 
 
 class PolicyTable:
