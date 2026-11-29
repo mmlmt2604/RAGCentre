@@ -97,3 +97,13 @@ def test_old_ended_sessions_are_dropped_when_someone_signs_in(env: Env) -> None:
     env.advance(3 * 24 * 3600)
     env.login("root")
     assert env.ctx.db.scalar("SELECT COUNT(*) FROM user_sessions") == 1
+
+
+def test_a_short_idle_limit_does_not_cut_off_a_busy_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = install_clock(monkeypatch)
+    with open_env(tmp_path, clock=clock, session_idle_seconds=10) as env:
+        for _ in range(12):  # a request every 4 seconds, inside the 10 second limit, past the one-minute touch interval
+            env.advance(4)
+            assert env.admin.get("/auth/me").status_code == 200
+        env.advance(11)
+        assert env.admin.get("/auth/me").json()["error"]["code"] == "session_expired"

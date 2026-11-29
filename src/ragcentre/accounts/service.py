@@ -506,7 +506,9 @@ class Accounts:
             return SessionLookup(None, "expired")
         if row["status"] != "active":
             return SessionLookup(None, "disabled")
-        if row["last_seen_at"] < after(-SESSION_TOUCH_SECONDS, now):
+        # A minute, or half the idle limit when that is shorter, so a busy session never looks idle.
+        touch = min(SESSION_TOUCH_SECONDS, self.ctx.settings.session_idle_seconds // 2)
+        if row["last_seen_at"] < after(-touch, now):
             self.ctx.db.execute("UPDATE user_sessions SET last_seen_at = ? WHERE id = ?", (iso(now), row["id"]))
         return SessionLookup(
             {
