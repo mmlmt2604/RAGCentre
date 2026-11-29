@@ -1,20 +1,10 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
-import { onUnauthorized } from "../../api/client";
-import { keys, useAuthConfig, useMe } from "../../api/hooks";
-
-function GateLoading() {
-  return (
-    <div className="auth-layout">
-      <div className="auth-card">
-        <p className="auth-loading" role="status">
-          <span className="rc-spinner" aria-hidden /> Checking your session…
-        </p>
-      </div>
-    </div>
-  );
-}
+import { ApiError } from "../../api/client";
+import { useAuthConfig, useMe } from "../../api/hooks";
+import { setScope } from "../../api/scope";
+import { AccountDisabled, GateLoading, Unreachable } from "./screens";
+import { WorkspaceProvider } from "./Workspace";
 
 /** No account yet, and setup isn't offered on this bind: the operator must run the CLI. */
 export function NoAccount() {
@@ -36,22 +26,41 @@ export function NoAccount() {
 }
 
 /**
- * The authenticated side of the router. In open mode (no account, no token) it renders straight
- * through; otherwise it shows the app only to a signed-in session, sending the visitor to setup
- * (first run) or login. A 401 on a protected resource revokes the gate back to login.
+ * The authenticated side of the router. Without an account yet it sends the visitor to setup; without a
+ * session it sends them to sign in and brings them back to the same address afterwards. A session that
+ * ended says so (the server tells an ended session from none), and an account an administrator disabled
+ * gets its own screen, shown only to someone whose session exists.
  */
 export function RequireAuth() {
-  const qc = useQueryClient();
   const config = useAuthConfig();
   const me = useMe();
   const location = useLocation();
 
-  useEffect(() => onUnauthorized(() => void qc.invalidateQueries({ queryKey: keys.me })), [qc]);
+  const problem = me.error instanceof ApiError ? me.error : null;
+  const signedIn = me.isSuccess;
+  useEffect(() => {
+    // Without a session no one's data stays in memory, whoever asks next.
+    if (!signedIn) setScope({ actor: null, team: null });
+  }, [signedIn]);
 
   const cfg = config.data;
 
   // A signed-in session always wins, even over a config that is still refetching after login/setup.
-  if (me.isSuccess) return <Outlet />;
+  if (me.isSuccess) return <WorkspaceProvider key={me.data.id} me={me.data}><Outlet /></WorkspaceProvider>;
+
+  if (problem?.code === "user_disabled") return <AccountDisabled />;
+
+  // The server does not answer: say so, and let the person try again.
+  if (problem?.isNetwork || (config.isError && !config.data)) {
+    return (
+      <Unreachable
+        onRetry={() => {
+          void config.refetch();
+          void me.refetch();
+        }}
+      />
+    );
+  }
 
   // First-run setup (no account yet): offer it in the browser when this bind allows it. A fresh
   // install has auth_required false, so this must come before the session check.
@@ -59,13 +68,12 @@ export function RequireAuth() {
     return cfg.setup_allowed ? <Navigate to="/setup" replace state={{ from: location }} /> : <NoAccount />;
   }
 
-  // An account or token exists: require a signed-in session, or send the visitor to sign in.
+  // An account exists: require a signed-in session, or send the visitor to sign in.
   if (cfg?.auth_required) {
     if (me.isLoading) return <GateLoading />;
-    return <Navigate to="/login" replace state={{ from: location }} />;
+    return <Navigate to="/login" replace state={{ from: location, ended: problem?.code === "session_expired" }} />;
   }
 
-  // Config still loading, or auth not required and nothing to set up: render through. The server
-  // guards every route, so nothing is exposed before a redirect resolves.
-  return <Outlet />;
+  // Config still loading, or auth not required and nothing to set up: nothing to show yet.
+  return <GateLoading />;
 }

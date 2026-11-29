@@ -15,7 +15,10 @@ export function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
 
-  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/";
+  const state = location.state as { from?: { pathname?: string; search?: string; hash?: string }; ended?: boolean } | null;
+  // Back to the same page, with its query and anchor, once signed in again.
+  const from = state?.from?.pathname ? `${state.from.pathname}${state.from.search ?? ""}${state.from.hash ?? ""}` : "/";
+  const ended = state?.ended === true;
 
   if (me.isSuccess) return <Navigate to={from} replace />;
   if (config.data?.setup_required) return <Navigate to="/setup" replace />;
@@ -31,8 +34,13 @@ export function Login() {
     <form className="auth-form" onSubmit={submit} noValidate>
       <header className="auth-head">
         <h1>Sign in</h1>
-        <p>Your session is a cookie in this browser. API keys for MCP or the CLI are managed under Account.</p>
+        <p>Your session is a cookie in this browser. Automation uses a team's keys instead, under Team settings.</p>
       </header>
+      {ended && !error ? (
+        <div className="form-notice" role="status">
+          <strong>Your session ended.</strong> Sign in again to pick up where you left off.
+        </div>
+      ) : null}
       <Field label="Username">
         {(a) => (
           <TextInput {...a} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus data-autofocus />

@@ -1,9 +1,7 @@
-import { useMutation, useQuery, useQueryClient, type Query } from "@tanstack/react-query";
+import { useMutation, useQuery as useRawQuery, useQueryClient, type Query, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
 import { ApiError, request, setCsrf, upload } from "./client";
+import { scoped, scopeKey, setScope, useScope } from "./scope";
 import type {
-  ApiKey,
-  ApiKeyCreate,
-  ApiKeyCreated,
   AuthConfig,
   AuthSession,
   Chunk,
@@ -20,6 +18,9 @@ import type {
   Health,
   LoginRequest,
   Me,
+  Member,
+  MemberCandidate,
+  MemberPut,
   MetadataSchema,
   NodeRun,
   OcrStatus,
@@ -38,7 +39,10 @@ import type {
   QueryRequest,
   QueryResponse,
   SecretSet,
+  SetupLinkInfo,
   SetupRequest,
+  Team,
+  TeamRole,
 } from "./types";
 
 const POLL_MS = 2000;
@@ -52,11 +56,24 @@ function pollWhile<T>(busy: (data: T) => boolean) {
 
 const pipelineBusy = (p: { status: string }) => p.status === "building";
 
+/**
+ * A query for the current user and team: its key ends with that scope, so the same question asked for
+ * another team is another cache entry and nothing is ever read across teams. (A change of scope also
+ * drops the whole cache; the suffix is the second lock.)
+ */
+function useQuery<TData, TError = Error>(options: UseQueryOptions<TData, TError, TData, QueryKey>) {
+  const scope = useScope();
+  return useRawQuery({ ...options, queryKey: [...options.queryKey, scopeKey(scope)] });
+}
+
 export const keys = {
   health: ["health"] as const,
   authConfig: ["auth", "config"] as const,
   me: ["auth", "me"] as const,
-  apiKeys: ["keys"] as const,
+  teams: ["auth", "teams"] as const,
+  members: (teamId: string) => ["teams", teamId, "members"] as const,
+  candidates: (teamId: string, q: string) => ["teams", teamId, "candidates", q] as const,
+  setupLink: (token: string) => ["setup-link", token] as const,
   corpora: ["corpora"] as const,
   corpus: (id: string) => ["corpora", id] as const,
   pipelines: (corpusId: string, archived: boolean) => ["corpora", corpusId, "pipelines", { archived }] as const,
@@ -76,21 +93,17 @@ export const keys = {
 };
 
 export function useHealth() {
-  return useQuery({ queryKey: keys.health, queryFn: () => request<Health>("/health"), refetchInterval: 15_000, retry: false });
+  return useRawQuery({ queryKey: keys.health, queryFn: () => request<Health>("/health"), refetchInterval: 15_000, retry: false });
 }
 
 // ---------- Authentication and API keys ----------
 
 export function useAuthConfig() {
-  return useQuery({ queryKey: keys.authConfig, queryFn: () => request<AuthConfig>("/auth/config"), retry: false });
+  return useRawQuery({ queryKey: keys.authConfig, queryFn: () => request<AuthConfig>("/auth/config"), retry: false });
 }
 
 export function useMe() {
-  return useQuery({ queryKey: keys.me, queryFn: () => request<Me>("/auth/me"), retry: false });
-}
-
-export function useApiKeys() {
-  return useQuery({ queryKey: keys.apiKeys, queryFn: () => request<Page<ApiKey>>("/keys") });
+  return useRawQuery({ queryKey: keys.me, queryFn: () => request<Me>("/auth/me"), retry: false });
 }
 
 /** Invalidate auth state after a login/logout/setup so the gate and account menu catch up. */
@@ -134,10 +147,82 @@ export function useLogout() {
     mutationFn: () => request<void>("/auth/logout", { method: "POST" }),
     onSuccess: () => {
       setCsrf(null);
+      setScope({ actor: null, team: null });
       qc.clear();
     },
   });
 }
+
+/** Choose a password with a setup link. Signs in like a login does. */
+export function useRedeemSetupLink(token: string) {
+  const invalidate = useInvalidateAuth();
+  return useMutation({
+    mutationFn: (password: string) => request<AuthSession>(`/auth/setup-link/${encodeURIComponent(token)}`, { method: "POST", body: { password } }),
+    onSuccess: (session) => invalidate(session),
+  });
+}
+
+/** What a setup link may say: who is joining which team in which role. A bad link is one 404; an old one a 410. */
+export function useSetupLink(token: string) {
+  return useRawQuery({
+    queryKey: keys.setupLink(token),
+    queryFn: () => request<SetupLinkInfo>(`/auth/setup-link/${encodeURIComponent(token)}`),
+    retry: false,
+    staleTime: Infinity,
+  });
+}
+
+/** The teams a platform administrator may act in (members find theirs in `me.memberships`). */
+export function useTeams(enabled: boolean) {
+  return useRawQuery({ queryKey: keys.teams, queryFn: () => request<Page<Team>>("/teams", { query: { limit: 500 } }), enabled, retry: false });
+}
+
+// ---------- Members ----------
+
+export function useMembers(teamId: string | null) {
+  return useQuery({
+    queryKey: keys.members(teamId ?? ""),
+    queryFn: () => request<Page<Member>>(`/teams/${teamId}/members`, { query: { limit: 500 } }),
+    enabled: Boolean(teamId),
+    retry: false,
+  });
+}
+
+/** People who could be added, found by name. Waits for three characters, as the server does. */
+export function useMemberCandidates(teamId: string | null, q: string) {
+  const term = q.trim();
+  return useQuery({
+    queryKey: keys.candidates(teamId ?? "", term),
+    queryFn: () => request<MemberCandidate[]>(`/teams/${teamId}/member-candidates`, { query: { q: term } }),
+    enabled: Boolean(teamId) && term.length >= 3,
+    retry: false,
+  });
+}
+
+export function usePutMember(teamId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ username, role }: { username: string } & MemberPut) =>
+      request<Member>(`/teams/${teamId}/members/${encodeURIComponent(username)}`, { method: "PUT", body: { role } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.members(teamId) });
+      void qc.invalidateQueries({ queryKey: ["teams", teamId, "candidates"] });
+    },
+  });
+}
+
+export function useRemoveMember(teamId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (username: string) => request<void>(`/teams/${teamId}/members/${encodeURIComponent(username)}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.members(teamId) });
+      void qc.invalidateQueries({ queryKey: ["teams", teamId, "candidates"] });
+    },
+  });
+}
+
+export type { TeamRole };
 
 export function useChangePassword() {
   const qc = useQueryClient();
@@ -145,24 +230,9 @@ export function useChangePassword() {
     mutationFn: (body: PasswordChangeRequest) => request<void>("/auth/password", { method: "POST", body }),
     onSuccess: () => {
       setCsrf(null);
+      setScope({ actor: null, team: null });
       qc.clear();
     },
-  });
-}
-
-export function useCreateKey() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: ApiKeyCreate) => request<ApiKeyCreated>("/keys", { method: "POST", body }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.apiKeys }),
-  });
-}
-
-export function useRevokeKey() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => request<void>(`/keys/${id}`, { method: "DELETE" }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.apiKeys }),
   });
 }
 
@@ -232,7 +302,7 @@ export function useOcrScan() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => request<OcrStatus>("/ocr-services/scan", { method: "POST" }),
-    onSuccess: (status) => qc.setQueryData(keys.ocr, status),
+    onSuccess: (status) => qc.setQueryData(scoped(keys.ocr), status),
   });
 }
 
@@ -240,7 +310,7 @@ export function useOcrCheck(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => request<OcrStatus>(`/providers/${id}/ocr-check`, { method: "POST" }),
-    onSuccess: (status) => qc.setQueryData(keys.ocr, status),
+    onSuccess: (status) => qc.setQueryData(scoped(keys.ocr), status),
   });
 }
 
@@ -305,7 +375,7 @@ export function useChunks(id: string, pipelineId: string | null, nodeId: string 
 export function useInvalidateDocuments() {
   const qc = useQueryClient();
   return (doc?: Document) => {
-    if (doc) qc.setQueryData(keys.document(doc.id), doc);
+    if (doc) qc.setQueryData(scoped(keys.document(doc.id)), doc);
     void qc.invalidateQueries({ queryKey: ["corpora"] });
     void qc.invalidateQueries({ queryKey: ["documents"] });
     void qc.invalidateQueries({ queryKey: ["node-runs"] });
@@ -379,7 +449,7 @@ export function useSetActivePipeline() {
 function useInvalidateProviders() {
   const qc = useQueryClient();
   return (p?: Provider) => {
-    if (p) qc.setQueryData(keys.provider(p.id), p);
+    if (p) qc.setQueryData(scoped(keys.provider(p.id)), p);
     void qc.invalidateQueries({ queryKey: keys.providers });
     void qc.invalidateQueries({ queryKey: keys.ocr });
   };
@@ -406,7 +476,7 @@ export function useDeleteProvider() {
   return useMutation({
     mutationFn: (id: string) => request<void>(`/providers/${id}`, { method: "DELETE" }),
     onSuccess: (_, id) => {
-      qc.removeQueries({ queryKey: keys.provider(id) });
+      qc.removeQueries({ queryKey: scoped(keys.provider(id)) });
       void qc.invalidateQueries({ queryKey: keys.providers });
       void qc.invalidateQueries({ queryKey: keys.ocr });
     },
@@ -444,7 +514,7 @@ export function useTestProvider(id: string) {
 function useInvalidateCorpora() {
   const qc = useQueryClient();
   return (c: Corpus) => {
-    qc.setQueryData(keys.corpus(c.id), c);
+    qc.setQueryData(scoped(keys.corpus(c.id)), c);
     void qc.invalidateQueries({ queryKey: keys.corpora });
   };
 }
@@ -492,7 +562,7 @@ export function useCreatePipeline(corpusId: string) {
   return useMutation({
     mutationFn: (config: PipelineConfig) => request<Pipeline>(`/corpora/${corpusId}/pipelines`, { method: "POST", body: config }),
     onSuccess: (p) => {
-      qc.setQueryData(keys.pipeline(p.id), p);
+      qc.setQueryData(scoped(keys.pipeline(p.id)), p);
       void qc.invalidateQueries({ queryKey: ["corpora"] });
       void qc.invalidateQueries({ queryKey: ["pipelines"] });
       void qc.invalidateQueries({ queryKey: keys.providers });

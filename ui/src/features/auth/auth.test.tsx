@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { DEV_ACCOUNT } from "../../mocks/scenarios";
+import { clearAccounts, DEV_ACCOUNT, signInAs } from "../../mocks/scenarios";
 import { renderApp } from "../../test/render";
 
 describe("authentication", () => {
@@ -23,10 +23,7 @@ describe("authentication", () => {
 
   it("creates the single account from first-run setup and signs straight in", async () => {
     const user = userEvent.setup();
-    const { state } = renderApp("/setup", "empty", (s) => {
-      s.account = null;
-      s.session = false;
-    });
+    const { state } = renderApp("/setup", "empty", clearAccounts);
     await screen.findByRole("heading", { name: "Create your account" });
 
     await user.type(screen.getByLabelText("Username"), "alice");
@@ -36,53 +33,20 @@ describe("authentication", () => {
     await user.click(screen.getByRole("button", { name: "Create account" }));
 
     expect(await screen.findByRole("heading", { name: "Corpora" })).toBeInTheDocument();
-    expect(state.account?.username).toBe("alice");
-    expect(state.session).toBe(true);
+    expect(state.users[0]?.username).toBe("alice");
+    expect(state.sessionUserId).toBe(state.users[0]!.id);
   });
 
   it("sends a fresh visitor to first-run setup instead of the open app", async () => {
-    renderApp("/", "empty", (s) => {
-      s.account = null;
-      s.session = false;
-    });
+    renderApp("/", "empty", clearAccounts);
     await screen.findByRole("heading", { name: "Create your account" });
   });
 
   it("signs out and returns to the login screen", async () => {
     const user = userEvent.setup();
-    renderApp("/account", "auth", (s) => {
-      s.session = true;
-    });
+    renderApp("/account", "auth", (s) => signInAs(s, DEV_ACCOUNT.username));
     await screen.findByRole("heading", { name: "Account" });
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
-  });
-});
-
-describe("API keys", () => {
-  it("mints a key, shows its secret once, then revokes it", async () => {
-    const user = userEvent.setup();
-    const { state } = renderApp("/account", "auth", (s) => {
-      s.session = true;
-    });
-    await screen.findByRole("heading", { name: "Account" });
-
-    await user.click(screen.getByRole("button", { name: "New API key" }));
-    await user.type(screen.getByLabelText("Name"), "claude-mcp");
-    await user.click(screen.getByRole("button", { name: "Create key" }));
-
-    await screen.findByRole("heading", { name: "API key created" });
-    const secret = screen.getByText(/^mock-key-/).textContent;
-    expect(secret).toBeTruthy();
-    expect(state.apiKeys).toHaveLength(1);
-
-    await user.click(screen.getByRole("button", { name: "Done" }));
-    expect(await screen.findByText("claude-mcp")).toBeInTheDocument();
-    expect(screen.queryByText(secret!)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Revoke" }));
-    await user.click(await screen.findByRole("button", { name: "Revoke key" }));
-    expect(state.apiKeys).toHaveLength(0);
-    expect(await screen.findByText("No API keys yet")).toBeInTheDocument();
   });
 });

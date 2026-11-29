@@ -13,7 +13,8 @@ import * as pls from "./pipelines";
 import * as ocr from "./ocr";
 import * as ops from "./providers";
 import { query } from "./query";
-import { pipelineHealth, type MockState } from "./store";
+import { pipelineHealth, type MockState, type TeamRec, type UserRec } from "./store";
+import { classify } from "./policy";
 
 let latency: [number, number] = [150, 400];
 
@@ -36,7 +37,15 @@ function page<T>(items: T[], request: Request): Page<T> {
   return { items: slice, next_cursor: start + limit < items.length ? String(start + limit) : null };
 }
 
-type Ctx = { state: MockState; request: Request; params: Record<string, string | readonly string[] | undefined> };
+type Ctx = {
+  state: MockState;
+  request: Request;
+  params: Record<string, string | readonly string[] | undefined>;
+  /** The signed-in user; null before the first account exists. */
+  user: UserRec | null;
+  /** The team a collection route acts for. */
+  team: TeamRec | null;
+};
 type Handler = (ctx: Ctx) => Response | Promise<Response>;
 
 /** Turn a thrown MockError into the API's error response. */
@@ -59,16 +68,35 @@ async function body<T>(ctx: Ctx): Promise<T> {
   }
 }
 
-/** Wrap a handler with latency, the simulated network failure, and the auth check. */
+/**
+ * Wrap a handler with latency, the simulated network failure, authentication and the team policy:
+ * who the caller is, which team a collection route acts for, and what their role there allows.
+ */
 function route(handler: Handler, opts: { public?: boolean } = {}): HttpResponseResolver {
   return async ({ request, params }) => {
     const [min, max] = latency;
     if (max > 0) await delay(min + Math.random() * (max - min));
     const state = db();
     if (state.failNetwork) return HttpResponse.error();
-    if (!opts.public && auth.authRequired(state) && auth.resolvePrincipal(state, request).scope === "none")
-      return err(401, "unauthorized", "Authentication required. Send 'Authorization: Bearer <key>' or sign in.");
-    return guarded(handler)({ state, request, params: params as Ctx["params"] });
+    let user: UserRec | null = null;
+    let team: TeamRec | null = null;
+    if (!opts.public && auth.authRequired(state)) {
+      const signedIn = auth.sessionUser(state);
+      if (signedIn instanceof ops.MockError) return err(signedIn.status, signedIn.code, signedIn.message);
+      user = signedIn;
+      try {
+        const policy = await classify(state, request);
+        if (policy.kind === "collection") {
+          team = auth.resolveTeam(state, user, request.headers.get("X-RAGCentre-Team-ID"));
+          auth.authorize(state, user, team.id, policy.cap, policy.action);
+        } else if (policy.kind === "resource") auth.authorize(state, user, policy.teamId, policy.cap, policy.action);
+        else if (policy.kind === "system" && !user.is_platform_admin) throw new ops.MockError(403, "forbidden", `Only platform administrators can ${policy.action}.`);
+      } catch (e) {
+        if (e instanceof ops.MockError) return err(e.status, e.code, e.message, e.details);
+        throw e;
+      }
+    } else if (!opts.public) team = state.teams[0] ?? null;
+    return guarded(handler)({ state, request, params: params as Ctx["params"], user, team });
   };
 }
 
@@ -77,61 +105,68 @@ const p = (ctx: Ctx, name: string) => String(ctx.params[name] ?? "");
 export const handlers = [
   http.get("/v1/health", route(({ state }) => HttpResponse.json(out.health(state)), { public: true })),
 
-  // Accounts and API keys
+  // Accounts, sessions, teams and members
   http.get("/v1/auth/config", route(({ state }) => HttpResponse.json(auth.authConfig(state)), { public: true })),
-  http.get("/v1/auth/whoami", route(({ state, request }) => HttpResponse.json(auth.whoami(state, request)), { public: true })),
+  http.get("/v1/auth/whoami", route(({ state }) => HttpResponse.json(auth.whoami(state)), { public: true })),
   http.post("/v1/auth/setup", route(async (ctx) => {
     const b = await body<{ username: string; display_name?: string; password: string; team_name?: string }>(ctx);
-    if (ctx.state.account) return err(403, "setup_unavailable", "An account already exists; sign in instead.");
+    if (auth.authRequired(ctx.state)) return err(403, "setup_unavailable", "An account already exists; sign in instead.");
     if ((b.password ?? "").length < auth.MIN_PASSWORD_LENGTH)
       return err(422, "validation_error", "Invalid request: password: must be at least 15 characters.");
     if (!(b.team_name ?? "").trim()) return err(422, "validation_error", "Give the team a name.");
-    auth.createAccount(ctx.state, b.username, b.display_name ?? "", b.password);
-    return HttpResponse.json({ csrf: auth.MOCK_CSRF, user: auth.me(ctx.state) }, { status: 201 });
+    const user = auth.createAccount(ctx.state, b.username, b.display_name ?? "", b.password, b.team_name!.trim());
+    return HttpResponse.json({ csrf: auth.MOCK_CSRF, user: auth.meOf(ctx.state, user) }, { status: 201 });
   }, { public: true })),
   http.post("/v1/auth/login", route(async (ctx) => {
     const b = await body<{ username: string; password: string }>(ctx);
-    if (!auth.verifyLogin(ctx.state, b.username, b.password))
-      return err(401, "invalid_credentials", "Wrong username or password.");
-    return HttpResponse.json({ csrf: auth.MOCK_CSRF, user: auth.me(ctx.state) });
+    const user = auth.verifyLogin(ctx.state, b.username, b.password);
+    if (!user) return err(401, "invalid_credentials", "Wrong username or password.");
+    return HttpResponse.json({ csrf: auth.MOCK_CSRF, user: auth.meOf(ctx.state, user) });
+  }, { public: true })),
+  http.get("/v1/auth/setup-link/:token", route((ctx) => HttpResponse.json(auth.setupLinkInfo(ctx.state, p(ctx, "token"))), { public: true })),
+  http.post("/v1/auth/setup-link/:token", route(async (ctx) => {
+    const user = auth.redeemSetupLink(ctx.state, p(ctx, "token"), (await body<{ password: string }>(ctx)).password ?? "");
+    return HttpResponse.json({ csrf: auth.MOCK_CSRF, user: auth.meOf(ctx.state, user) });
   }, { public: true })),
   http.post("/v1/auth/logout", route(({ state }) => {
     auth.requireSession(state);
-    state.session = false;
+    state.sessionUserId = null;
     return new HttpResponse(null, { status: 204 });
   })),
   http.post("/v1/auth/password", route(async (ctx) => {
-    auth.requireSession(ctx.state);
+    const user = auth.requireSession(ctx.state);
     const b = await body<{ current_password: string; new_password: string }>(ctx);
-    if (ctx.state.account!.password !== b.current_password)
-      return err(401, "invalid_credentials", "Current password is wrong.");
+    if (user.password !== b.current_password) return err(401, "invalid_credentials", "Current password is wrong.");
     if ((b.new_password ?? "").length < auth.MIN_PASSWORD_LENGTH)
       return err(422, "validation_error", "Invalid request: new_password: must be at least 15 characters.");
-    ctx.state.account!.password = b.new_password;
-    ctx.state.session = false; // password change revokes every session
+    user.password = b.new_password;
+    ctx.state.sessionUserId = null; // password change revokes every session
     return new HttpResponse(null, { status: 204 });
   })),
-  http.get("/v1/auth/me", route(({ state }) => {
-    auth.requireSession(state);
-    return HttpResponse.json(auth.me(state));
-  })),
+  http.get("/v1/auth/me", route(({ state }) => HttpResponse.json(auth.meOf(state, auth.requireSession(state))))),
   http.get("/v1/auth/csrf", route(({ state }) => {
     auth.requireSession(state);
     return HttpResponse.json({ token: auth.MOCK_CSRF });
   })),
-  http.get("/v1/keys", route(({ state }) => {
-    auth.requireSession(state);
-    return HttpResponse.json({ items: state.apiKeys.map(auth.apiKeyOut), next_cursor: null });
+  http.get("/v1/teams", route(({ state, user, request }) => {
+    const mine = user?.is_platform_admin || !user ? state.teams : state.teams.filter((t) => t.status === "active" && auth.roleIn(state, user, t.id));
+    return HttpResponse.json(page(mine.map(auth.teamOut), request));
   })),
-  http.post("/v1/keys", route(async (ctx) => {
-    auth.requireSession(ctx.state);
-    const b = await body<{ name: string; scope: "read" | "full" }>(ctx);
-    const created = auth.createKey(ctx.state, b.name, b.scope);
-    return HttpResponse.json(created, { status: 201 });
+  http.get("/v1/teams/:id/members", route((ctx) => {
+    auth.authorize(ctx.state, ctx.user!, p(ctx, "id"), "members", "see the team's members");
+    return HttpResponse.json(page(auth.membersOf(ctx.state, p(ctx, "id")), ctx.request));
   })),
-  http.delete("/v1/keys/:id", route((ctx) => {
-    auth.requireSession(ctx.state);
-    auth.revokeKey(ctx.state, p(ctx, "id"));
+  http.get("/v1/teams/:id/member-candidates", route((ctx) => {
+    auth.authorize(ctx.state, ctx.user!, p(ctx, "id"), "members", "add members");
+    return HttpResponse.json(auth.candidates(ctx.state, p(ctx, "id"), new URL(ctx.request.url).searchParams.get("q") ?? ""));
+  })),
+  http.put("/v1/teams/:id/members/:username", route(async (ctx) => {
+    auth.authorize(ctx.state, ctx.user!, p(ctx, "id"), "members", "change members");
+    return HttpResponse.json(auth.setMember(ctx.state, p(ctx, "id"), p(ctx, "username"), (await body<{ role: "viewer" | "editor" | "owner" }>(ctx)).role));
+  })),
+  http.delete("/v1/teams/:id/members/:username", route((ctx) => {
+    auth.authorize(ctx.state, ctx.user!, p(ctx, "id"), "members", "remove members");
+    auth.removeMember(ctx.state, p(ctx, "id"), p(ctx, "username"));
     return new HttpResponse(null, { status: 204 });
   })),
 
@@ -144,15 +179,15 @@ export const handlers = [
     if (provider.kind !== "parser" || provider.type !== "http") return err(409, "conflict", `${provider.name} is not an HTTP parser.`);
     return HttpResponse.json(ocr.ocrStatus(ctx.state), { status: 202 });
   })),
-  http.get("/v1/providers", route(({ state, request }) => {
+  http.get("/v1/providers", route(({ state, request, team }) => {
     refreshProviderUsage(state);
-    return HttpResponse.json(page(state.providers, request));
+    return HttpResponse.json(page(state.providers.filter((x) => x.team_id === null || x.team_id === team?.id), request));
   })),
   http.get("/v1/providers/:id", route((ctx) => {
     refreshProviderUsage(ctx.state);
     return HttpResponse.json(ops.findProvider(ctx.state, p(ctx, "id")));
   })),
-  http.post("/v1/providers", route(async (ctx) => HttpResponse.json(ops.createProvider(ctx.state, await body(ctx)), { status: 201 }))),
+  http.post("/v1/providers", route(async (ctx) => HttpResponse.json(ops.createProvider(ctx.state, await body(ctx), ctx.team?.id ?? null), { status: 201 }))),
   http.patch("/v1/providers/:id", route(async (ctx) => {
     const b = await body<{ config?: Record<string, unknown> }>(ctx);
     return HttpResponse.json(ops.patchProvider(ctx.state, p(ctx, "id"), b.config ?? {}));
@@ -171,12 +206,12 @@ export const handlers = [
   http.delete("/v1/providers/:id/secrets/:key", route((ctx) => HttpResponse.json(ops.deleteSecret(ctx.state, p(ctx, "id"), p(ctx, "key"))))),
 
   // Corpora
-  http.get("/v1/corpora", route(({ state, request }) => {
+  http.get("/v1/corpora", route(({ state, request, team }) => {
     const index = out.indexRuns(state);
-    return HttpResponse.json(page(state.corpora.map((c) => out.corpus(state, c, index)), request));
+    return HttpResponse.json(page(state.corpora.filter((c) => c.team_id === team?.id).map((c) => out.corpus(state, c, index)), request));
   })),
   http.post("/v1/corpora", route(async (ctx) => {
-    const c = ops.createCorpus(ctx.state, await body(ctx));
+    const c = ops.createCorpus(ctx.state, await body(ctx), ctx.team!.id);
     return HttpResponse.json(out.corpus(ctx.state, c, out.indexRuns(ctx.state)), { status: 201 });
   })),
   http.patch("/v1/corpora/:id", route(async (ctx) => {
@@ -333,7 +368,8 @@ export const handlers = [
   http.get("/v1/node-runs", route((ctx) => {
     const q = new URL(ctx.request.url).searchParams;
     const index = out.indexRuns(ctx.state);
-    let runs = ctx.state.runs;
+    const readable = new Set(ctx.state.corpora.filter((c) => !ctx.user || ctx.user.is_platform_admin || auth.roleIn(ctx.state, ctx.user, c.team_id)).map((c) => c.id));
+    let runs = ctx.state.runs.filter((r) => readable.has(r.corpus_id));
     const corpusId = q.get("corpus_id");
     const docId = q.get("document_id");
     const pipelineId = q.get("pipeline_id");

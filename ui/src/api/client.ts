@@ -1,6 +1,8 @@
+import { currentScope } from "./scope";
 import type { ApiError as ApiErrorBody, CsrfToken } from "./types";
 
 const CSRF_HEADER = "X-RAGCentre-CSRF";
+export const TEAM_HEADER = "X-RAGCentre-Team-ID";
 const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /**
@@ -52,22 +54,41 @@ export class ApiError extends Error {
   }
 }
 
-type Listener = () => void;
-const unauthorizedListeners = new Set<Listener>();
+/** What went wrong with a request, for the app-level screens that react to it (a session that ended, an archived team). */
+export interface ApiProblem {
+  error: ApiError;
+  path: string;
+  /** The team the request named, if it named one. */
+  team: string | null;
+}
+type Listener = (problem: ApiProblem) => void;
+const problemListeners = new Set<Listener>();
 
-/** Subscribe to 401 responses so the auth gate can send the user to login. */
-export function onUnauthorized(listener: Listener): () => void {
-  unauthorizedListeners.add(listener);
-  return () => unauthorizedListeners.delete(listener);
+/** Subscribe to failed answers (never to a request the scope has already abandoned). */
+export function onApiProblem(listener: Listener): () => void {
+  problemListeners.add(listener);
+  return () => problemListeners.delete(listener);
+}
+
+function report(error: ApiError, path: string, team: string | null): void {
+  problemListeners.forEach((listener) => listener({ error, path, team }));
 }
 
 /**
- * Auth endpoints legitimately return 401 (a wrong login, "who am I" when signed out). Only an
- * unexpected 401 on a protected resource means "your session expired", which is what the listener
- * is for — so those never notify, and re-checking the session cannot loop.
+ * Sign-in, the session and setup links are about who you are, not about a team: they belong to no
+ * scope and are never abandoned when one ends.
  */
-function shouldNotifyUnauthorized(path: string): boolean {
-  return !path.startsWith("/auth/");
+export function isScoped(path: string): boolean {
+  return !path.startsWith("/auth/") && path !== "/health" && path !== "/teams";
+}
+
+/** The routes that list or create a team's own things name the team in a header; everything else is found by its id. */
+function namesTeam(path: string): boolean {
+  return path === "/corpora" || path === "/providers" || path === "/keys";
+}
+
+function abandoned(): DOMException {
+  return new DOMException("The team or user changed while this request was in flight.", "AbortError");
 }
 
 export interface RequestOptions {
@@ -84,7 +105,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
   }
 
+  // The scope is read once: this request is for that user and team, whatever happens before it answers.
+  const scope = isScoped(path) ? currentScope() : null;
+  const team = scope && namesTeam(path) ? scope.team : null;
   const headers: Record<string, string> = { Accept: "application/json", ...(await csrfHeaders(method)) };
+  if (team) headers[TEAM_HEADER] = team;
+  const stale = () => scope !== null && currentScope().generation !== scope.generation;
+  if (stale()) throw abandoned();
 
   let body: BodyInit | undefined;
   if (options.body instanceof FormData) {
@@ -94,29 +121,36 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     body = JSON.stringify(options.body);
   }
 
+  const signal = scope && options.signal ? AbortSignal.any([scope.signal, options.signal]) : (scope?.signal ?? options.signal);
   let response: Response;
   try {
-    response = await fetch(url, { method, headers, body, signal: options.signal });
+    response = await fetch(url, { method, headers, body, signal });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new ApiError(0, "network_error", "RAGCentre could not be reached. Check that the server is running.");
   }
 
-  if (response.status === 401 && shouldNotifyUnauthorized(path)) unauthorizedListeners.forEach((listener) => listener());
-
   if (!response.ok) {
     const parsed = (await response.json().catch(() => null)) as ApiErrorBody | null;
+    if (stale()) throw abandoned();
     const err = parsed?.error;
-    throw new ApiError(
+    const failure = new ApiError(
       response.status,
       err?.code ?? "http_error",
       err?.message ?? `The server answered ${response.status} ${response.statusText}.`,
       err?.details,
     );
+    report(failure, path, team);
+    throw failure;
   }
 
-  if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  if (response.status === 204) {
+    if (stale()) throw abandoned();
+    return undefined as T;
+  }
+  const parsed = (await response.json()) as T;
+  if (stale()) throw abandoned();
+  return parsed;
 }
 
 function errorFrom(status: number, statusText: string, text: string): ApiError {
@@ -140,6 +174,9 @@ export async function upload<T>(
   options: { method?: "POST" | "PUT"; onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
 ): Promise<{ status: number; body: T }> {
   const csrf = await csrfHeaders(options.method ?? "POST");
+  const scope = currentScope();
+  const stale = () => currentScope().generation !== scope.generation;
+  if (stale()) throw abandoned();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open(options.method ?? "POST", new URL(`/v1${path}`, window.location.origin).toString());
@@ -148,29 +185,39 @@ export async function upload<T>(
       if (e.lengthComputable && e.total > 0) options.onProgress?.(e.loaded / e.total);
     };
     xhr.onload = () => {
-      if (xhr.status === 401 && shouldNotifyUnauthorized(path)) unauthorizedListeners.forEach((listener) => listener());
+      if (stale()) return reject(abandoned());
       if (xhr.status >= 200 && xhr.status < 300) {
         options.onProgress?.(1);
         resolve({ status: xhr.status, body: (xhr.responseText ? JSON.parse(xhr.responseText) : undefined) as T });
-      } else reject(errorFrom(xhr.status, xhr.statusText, xhr.responseText));
+      } else {
+        const failure = errorFrom(xhr.status, xhr.statusText, xhr.responseText);
+        report(failure, path, null);
+        reject(failure);
+      }
     };
     xhr.onerror = () => reject(new ApiError(0, "network_error", "RAGCentre could not be reached. Check that the server is running."));
     xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
     options.signal?.addEventListener("abort", () => xhr.abort());
+    scope.signal.addEventListener("abort", () => xhr.abort());
     xhr.send(form);
   });
 }
 
 /** Download a file the API serves (the session cookie authorises it; a plain link cannot). */
 export async function download(path: string, filename: string): Promise<void> {
+  const scope = currentScope();
   let response: Response;
   try {
-    response = await fetch(new URL(`/v1${path}`, window.location.origin).toString());
-  } catch {
+    response = await fetch(new URL(`/v1${path}`, window.location.origin).toString(), { signal: scope.signal });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new ApiError(0, "network_error", "RAGCentre could not be reached. Check that the server is running.");
   }
-  if (response.status === 401 && shouldNotifyUnauthorized(path)) unauthorizedListeners.forEach((listener) => listener());
-  if (!response.ok) throw errorFrom(response.status, response.statusText, await response.text());
+  if (!response.ok) {
+    const failure = errorFrom(response.status, response.statusText, await response.text());
+    report(failure, path, null);
+    throw failure;
+  }
   const url = URL.createObjectURL(await response.blob());
   const a = document.createElement("a");
   a.href = url;

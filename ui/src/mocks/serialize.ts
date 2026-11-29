@@ -12,7 +12,6 @@ import type {
 } from "../api/types";
 import {
   MAX_ATTEMPTS,
-  MOCK_TEAM_ID,
   activeDocs,
   blockingRun,
   effectiveStatus,
@@ -35,7 +34,7 @@ export function health(state: MockState): Health {
     version: "0.1.0-mock",
     migration: 5,
     workers: 4,
-    auth_required: state.account !== null,
+    auth_required: state.users.length > 0,
     secret_storage_enabled: state.secretStorage,
   };
 }
@@ -72,7 +71,7 @@ export function pipeline(state: MockState, p: PipelineRec, index: RunIndex): Pip
 export function corpus(state: MockState, c: CorpusRec, index: RunIndex): Corpus {
   return {
     id: c.id,
-    team_id: MOCK_TEAM_ID,
+    team_id: c.team_id,
     name: c.name,
     metadata_schema: c.metadata_schema,
     active_pipeline_id: c.active_pipeline_id,

@@ -17,15 +17,17 @@ import type {
   Provider,
   ProviderType,
   RunState,
+  TeamRole,
 } from "../api/types";
 import { fp } from "./hash";
 import { TRANSFORM_IMPL } from "./transform";
 
-/** The single team every mock corpus belongs to; the UI has no team screens yet. */
+/** The team the single-team scenarios put everything in. */
 export const MOCK_TEAM_ID = "00000000-0000-4000-8000-00000000a001";
 
 export interface CorpusRec {
   id: string;
+  team_id: string;
   name: string;
   metadata_schema: MetadataSchema;
   active_pipeline_id: string | null;
@@ -86,19 +88,36 @@ export interface EvalRunRec extends EvalRun {
   deferred?: { finishedAt: string };
 }
 
-export interface AccountRec {
+export interface UserRec {
+  id: string;
   username: string;
   display_name: string;
   password: string;
+  is_platform_admin: boolean;
+  status: "active" | "disabled";
 }
 
-export interface ApiKeyRec {
+export interface TeamRec {
   id: string;
   name: string;
-  scope: "read" | "full";
-  token: string; // the plaintext secret, mock-only
+  slug: string;
+  status: "active" | "archived";
   created_at: string;
-  last_used_at: string | null;
+}
+
+export interface MembershipRec {
+  team_id: string;
+  user_id: string;
+  role: TeamRole;
+}
+
+/** A setup link a platform administrator issued. `state` says why it would be refused, if it would. */
+export interface SetupLinkRec {
+  token: string;
+  username: string;
+  team_id: string | null;
+  role: TeamRole | null;
+  state: "valid" | "expired" | "used";
 }
 
 export interface MockState {
@@ -112,12 +131,14 @@ export interface MockState {
   datasetItems: Record<string, EvalItem[]>;
   evalRuns: EvalRunRec[];
   nextRunId: number;
-  /** The single account, once created. */
-  account: AccountRec | null;
-  /** Whether the browser has a signed-in session cookie (mock-only). */
-  session: boolean;
-  /** Named API keys minted through POST /v1/keys. */
-  apiKeys: ApiKeyRec[];
+  users: UserRec[];
+  teams: TeamRec[];
+  memberships: MembershipRec[];
+  setupLinks: SetupLinkRec[];
+  /** Whose session cookie the browser holds (mock-only), or null when signed out. */
+  sessionUserId: string | null;
+  /** Why the held session is refused, as the server would say: past its limit, or its user disabled. */
+  sessionProblem: "expired" | "disabled" | null;
   failNetwork: boolean;
   /** Whether the server has RAGCENTRE_SECRET_KEY, so secrets can be stored encrypted. */
   secretStorage: boolean;
@@ -151,9 +172,12 @@ export function emptyState(): MockState {
     datasetItems: {},
     evalRuns: [],
     nextRunId: 1,
-    account: null,
-    session: false,
-    apiKeys: [],
+    users: [],
+    teams: [],
+    memberships: [],
+    setupLinks: [],
+    sessionUserId: null,
+    sessionProblem: null,
     failNetwork: false,
     secretStorage: true,
     maxUploadBytes: 200 * 1024 * 1024,

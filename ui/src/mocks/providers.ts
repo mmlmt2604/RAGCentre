@@ -47,11 +47,11 @@ function validConfig(state: MockState, kind: string, type: string, config: Recor
   return parsed;
 }
 
-export function createProvider(state: MockState, body: { name?: string; kind?: string; type?: string; config?: Record<string, unknown> }): Provider {
+export function createProvider(state: MockState, body: { name?: string; kind?: string; type?: string; config?: Record<string, unknown> }, teamId: string | null): Provider {
   const name = String(body.name ?? "");
   if (!PROVIDER_NAME_RE.test(name))
     throw new MockError(422, "validation_error", "Provider names use lowercase letters, digits and hyphens, start with a letter, and are at most 63 characters.");
-  if (state.providers.some((p) => p.name === name)) throw new MockError(409, "conflict", `A provider named '${name}' already exists.`);
+  if (state.providers.some((p) => p.name === name && (p.team_id === null || p.team_id === teamId))) throw new MockError(409, "conflict", `A provider named '${name}' already exists.`);
   const kind = String(body.kind ?? "") as Provider["kind"];
   const type = String(body.type ?? "");
   const config = validConfig(state, kind, type, body.config ?? {});
@@ -65,7 +65,7 @@ export function createProvider(state: MockState, body: { name?: string; kind?: s
     config.service_version = kind === "parser" ? "2.14.0" : "1.0.3";
   }
   if (t.fingerprint_fields.includes("impl_version")) config.impl_version = 1;
-  const p = makeProvider(name, kind, type, config, { id: uuidFrom(`provider:${name}:${Date.now()}`), created_at: now(), updated_at: now() });
+  const p = makeProvider(name, kind, type, config, { id: uuidFrom(`provider:${name}:${Date.now()}`), created_at: now(), updated_at: now(), team_id: teamId, shared: false });
   state.providers.push(p);
   return p;
 }
@@ -190,13 +190,13 @@ export function findCorpus(state: MockState, id: string): CorpusRec {
   return c;
 }
 
-export function createCorpus(state: MockState, body: { name?: string; metadata_schema?: MetadataSchema }): CorpusRec {
+export function createCorpus(state: MockState, body: { name?: string; metadata_schema?: MetadataSchema }, teamId: string): CorpusRec {
   const name = String(body.name ?? "").trim();
   if (!name) throw new MockError(422, "validation_error", "Give the corpus a name.");
-  if (state.corpora.some((c) => c.name === name)) throw new MockError(409, "conflict", `A corpus named '${name}' already exists.`);
+  if (state.corpora.some((c) => c.name === name && c.team_id === teamId)) throw new MockError(409, "conflict", `A corpus named '${name}' already exists.`);
   const schema = body.metadata_schema ?? { fields: {} };
   checkSchema(schema);
-  const c: CorpusRec = { id: uuidFrom(`corpus:${name}:${Date.now()}`), name, metadata_schema: { fields: { ...schema.fields } }, active_pipeline_id: null, created_at: now() };
+  const c: CorpusRec = { id: uuidFrom(`corpus:${name}:${Date.now()}`), team_id: teamId, name, metadata_schema: { fields: { ...schema.fields } }, active_pipeline_id: null, created_at: now() };
   state.corpora.push(c);
   return c;
 }
@@ -205,7 +205,7 @@ export function renameCorpus(state: MockState, id: string, name: string): Corpus
   const c = findCorpus(state, id);
   const clean = name.trim();
   if (!clean) throw new MockError(422, "validation_error", "Give the corpus a name.");
-  if (state.corpora.some((x) => x.name === clean && x.id !== id)) throw new MockError(409, "conflict", `A corpus named '${clean}' already exists.`);
+  if (state.corpora.some((x) => x.name === clean && x.id !== id && x.team_id === c.team_id)) throw new MockError(409, "conflict", `A corpus named '${clean}' already exists.`);
   c.name = clean;
   return c;
 }

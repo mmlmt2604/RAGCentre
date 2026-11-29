@@ -23,6 +23,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { ApiError } from "./api/client";
+import { attachQueryClient } from "./api/scope";
 import { ToastProvider } from "./components/Toast";
 import { initTheme } from "./lib/theme";
 import { routes } from "./routes";
@@ -39,6 +40,8 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+attachQueryClient(queryClient);
 
 async function start() {
   if (import.meta.env.DEV && import.meta.env.VITE_MOCK !== "0") {

@@ -42,7 +42,7 @@ export function Setup() {
     <form className="auth-form" onSubmit={submit} noValidate>
       <header className="auth-head">
         <h1>Create your account</h1>
-        <p>RAGCentre keeps one account. It signs you into this browser and lets you mint API keys for automation.</p>
+        <p>This account becomes the platform administrator. It creates the first team, and adds everyone else by a setup link.</p>
       </header>
       <Field label="Username" hint="Used to sign in. Lowercase letters, digits, dots, dashes and underscores." error={usernameError}>
         {(a) => <TextInput {...a} mono value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus data-autofocus />}

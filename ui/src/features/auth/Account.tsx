@@ -2,12 +2,13 @@ import { LogOut, LockKeyhole } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router";
 import { ApiError } from "../../api/client";
-import { useChangePassword, useLogout, useMe } from "../../api/hooks";
+import { useChangePassword, useMe } from "../../api/hooks";
 import { Button } from "../../components/Button";
 import { Field, TextInput } from "../../components/Field";
 import { Badge } from "../../components/Status";
 import { useToast } from "../../lib/toast";
-import { ApiKeys } from "../keys/ApiKeys";
+import { ROLE_LABEL } from "./capabilities";
+import { useSignOut } from "./useSignOut";
 
 /** Account details, password change and sign-out. */
 function Account() {
@@ -15,7 +16,7 @@ function Account() {
   const toast = useToast();
   const me = useMe();
   const changePassword = useChangePassword();
-  const logout = useLogout();
+  const { signOut, pending } = useSignOut();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -51,8 +52,8 @@ function Account() {
           variant="ghost"
           size="sm"
           icon={LogOut}
-          loading={logout.isPending}
-          onClick={() => logout.mutate(undefined, { onSuccess: () => navigate("/login", { replace: true }) })}
+          loading={pending}
+          onClick={signOut}
         >
           Sign out
         </Button>
@@ -68,8 +69,20 @@ function Account() {
             <dd>{user.display_name || <span className="muted">—</span>}</dd>
           </div>
           <div>
-            <dt>Role</dt>
-            <dd>{user.is_platform_admin ? <Badge tone="accent">platform admin</Badge> : <Badge>member</Badge>}</dd>
+            <dt>{user.is_platform_admin ? "Access" : "Teams"}</dt>
+            <dd className="account-teams">
+              {user.is_platform_admin ? (
+                <Badge tone="accent">{ROLE_LABEL.platform_admin}</Badge>
+              ) : user.memberships.length ? (
+                user.memberships.map((m) => (
+                  <span key={m.team_id} className="account-team">
+                    {m.team_name} <Badge>{ROLE_LABEL[m.role]}</Badge>
+                  </span>
+                ))
+              ) : (
+                <span className="muted">None yet</span>
+              )}
+            </dd>
           </div>
         </dl>
       ) : null}
@@ -100,16 +113,15 @@ function Account() {
   );
 }
 
-/** Account settings and API-key management, both under one address. */
+/** Account settings. Keys belong to a team, so they live with the team's settings. */
 export function AccountPage() {
   return (
     <div className="page-pad narrow-page account">
       <header className="page-head">
         <h1>Account</h1>
-        <p className="page-head__sub">Your login, and the keys that automation uses instead of one.</p>
+        <p className="page-head__sub">Your login and password. Team keys live under Team settings.</p>
       </header>
       <Account />
-      <ApiKeys />
     </div>
   );
 }

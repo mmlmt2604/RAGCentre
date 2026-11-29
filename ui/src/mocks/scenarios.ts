@@ -1,10 +1,12 @@
 // Named starting states for the mock API (IMPLEMENTATION_PLAN.md §21.3).
 import { completeRuns, createPipeline, fail, refreshProviderUsage } from "./engine";
 import { SEEDED_RUN_ID, seedFinishedRun, importDataset } from "./eval";
-import { allProviders, builtinText, corpus, documents, goldenJsonl, hybrid, providerTypes } from "./fixtures";
-import { emptyState, type MockState } from "./store";
+import { allProviders, builtinText, corpus, documents, goldenJsonl, hybrid, provider, providerTypes } from "./fixtures";
+import { uuidFrom } from "./hash";
+import { ago, emptyState, MOCK_TEAM_ID, type MockState, type UserRec } from "./store";
+import type { TeamRole } from "../api/types";
 
-export const SCENARIOS = ["empty", "no-shim", "building", "degraded", "ready", "auth"] as const;
+export const SCENARIOS = ["empty", "no-shim", "building", "degraded", "ready", "auth", "teams"] as const;
 export type ScenarioName = (typeof SCENARIOS)[number];
 
 export const SCENARIO_LABELS: Record<ScenarioName, string> = {
@@ -14,13 +16,47 @@ export const SCENARIO_LABELS: Record<ScenarioName, string> = {
   degraded: "Degraded — failed and blocked runs",
   ready: "Ready — everything built",
   auth: "Auth — account required",
+  teams: "Teams — two teams, every role",
 };
 
 export const DEV_ACCOUNT = { username: "alice", display_name: "Alice", password: "correct-horse-battery-staple" };
 
+export const TEAM_B_ID = "00000000-0000-4000-8000-00000000b001";
+
+export function addUser(state: MockState, username: string, opts: { admin?: boolean; display_name?: string; teams?: [teamId: string, role: TeamRole][] } = {}): UserRec {
+  const user: UserRec = {
+    id: uuidFrom(`user:${username}`),
+    username,
+    display_name: opts.display_name ?? username,
+    password: DEV_ACCOUNT.password,
+    is_platform_admin: Boolean(opts.admin),
+    status: "active",
+  };
+  state.users.push(user);
+  for (const [team_id, role] of opts.teams ?? []) state.memberships.push({ team_id, user_id: user.id, role });
+  return user;
+}
+
+export function signInAs(state: MockState, username: string): UserRec {
+  const user = state.users.find((u) => u.username === username)!;
+  state.sessionUserId = user.id;
+  state.sessionProblem = null;
+  return user;
+}
+
+/** A server nobody has set up yet: no accounts, no teams, no session. */
+export function clearAccounts(state: MockState): void {
+  state.users = [];
+  state.teams = [];
+  state.memberships = [];
+  state.sessionUserId = null;
+  state.sessionProblem = null;
+}
+
 export function buildScenario(name: ScenarioName): MockState {
   const state = emptyState();
   state.providerTypes = providerTypes;
+  state.teams.push({ id: MOCK_TEAM_ID, name: "Support", slug: "support", status: "active", created_at: ago(60 * 24 * 40) });
 
   if (name === "empty" || name === "no-shim") {
     // A fresh install: no RAGCENTRE_SECRET_KEY yet, so only environment-variable secrets work.
@@ -29,6 +65,8 @@ export function buildScenario(name: ScenarioName): MockState {
     if (name === "empty") state.runningShims = ["http://docling:8701"];
     return state;
   }
+
+  if (name === "teams") return teamsScenario(state);
 
   state.providers = allProviders();
   const support = corpus("support-docs", undefined, 34);
@@ -94,6 +132,36 @@ export function buildScenario(name: ScenarioName): MockState {
   }
 
   refreshProviderUsage(state);
-  if (name === "auth") state.account = { ...DEV_ACCOUNT };
+  if (name === "auth") addUser(state, DEV_ACCOUNT.username, { admin: true, display_name: DEV_ACCOUNT.display_name });
+  return state;
+}
+
+/**
+ * Two teams. A (support) owns the providers and a ready pipeline; B (legal) has its own corpus and provider.
+ * alice administers; `dual` is a viewer in A and an editor in B; every password is the dev password.
+ */
+function teamsScenario(state: MockState): MockState {
+  state.teams = [
+    { id: MOCK_TEAM_ID, name: "Support", slug: "support", status: "active", created_at: ago(60 * 24 * 40) },
+    { id: TEAM_B_ID, name: "Legal", slug: "legal", status: "active", created_at: ago(60 * 24 * 30) },
+  ];
+  addUser(state, DEV_ACCOUNT.username, { admin: true, display_name: DEV_ACCOUNT.display_name });
+  addUser(state, "support-owner", { display_name: "Sam Owner", teams: [[MOCK_TEAM_ID, "owner"]] });
+  addUser(state, "support-editor", { display_name: "Erin Editor", teams: [[MOCK_TEAM_ID, "editor"]] });
+  addUser(state, "support-viewer", { display_name: "Vic Viewer", teams: [[MOCK_TEAM_ID, "viewer"]] });
+  addUser(state, "legal-editor", { display_name: "Lee Legal", teams: [[TEAM_B_ID, "editor"]] });
+  addUser(state, "dual", { display_name: "Dana Dual", teams: [[MOCK_TEAM_ID, "viewer"], [TEAM_B_ID, "editor"]] });
+  addUser(state, "newcomer", { display_name: "Nia Newcomer" });
+
+  state.providers = allProviders();
+  state.providers.push({ ...provider("legal-hash", "embedder", "builtin_hash", { dimensions: 256, impl_version: 1 }), team_id: TEAM_B_ID });
+  const handbook = corpus("support-handbook", undefined, 20);
+  const contracts = corpus("legal-contracts", { fields: {} }, 12, TEAM_B_ID);
+  state.corpora.push(handbook, contracts);
+  state.documents.push(...documents(handbook, 14, 5), ...documents(contracts, 9, 17));
+  const baseline = createPipeline(state, handbook.id, hybrid("handbook-hybrid"), 60 * 24 * 10);
+  handbook.active_pipeline_id = baseline.id;
+  completeRuns(state, baseline.nodes.map((n) => n.node_fp), undefined, 60 * 24 * 9);
+  refreshProviderUsage(state);
   return state;
 }

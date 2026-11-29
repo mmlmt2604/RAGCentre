@@ -320,8 +320,28 @@ export interface AuthConfig {
   login_available: boolean;  // an account exists
   setup_allowed: boolean;    // loopback bind, or RAGCENTRE_ALLOW_REMOTE_SETUP
 }
-export interface WhoAmI { scope: "full" | "read" | "none"; kind: "key" | "session" | "none" }
-export interface Me { id: UUID; username: string; display_name: string; is_platform_admin: boolean }
+export type TeamRole = "viewer" | "editor" | "owner";
+export interface WhoAmI {
+  scope: "full" | "read" | "none"; kind: "key" | "session" | "none";
+  team_id?: UUID | null; team_name?: string | null; team_slug?: string | null;
+  effective_scope?: "full" | "read" | null; user?: Me | null;
+}
+export interface Membership { team_id: UUID; team_slug: string; team_name: string; role: TeamRole }
+/** `memberships` is empty for a platform administrator (every team is reachable) and for a user not yet added to a team. */
+export interface Me { id: UUID; username: string; display_name: string; is_platform_admin: boolean; memberships: Membership[] }
+export interface Team {
+  id: UUID; name: string; slug: string; status: "active" | "archived";
+  external_group: string | null; external_default_role: TeamRole | null; external_allow_owner: boolean; created_at: ISODate;
+}
+export interface Member {
+  username: string; display_name: string; role: TeamRole; sources: ("local" | "idp")[];
+  status: "active" | "disabled"; since: ISODate;
+}
+export interface MemberCandidate { username: string; display_name: string }
+export interface MemberPut { role: TeamRole }
+/** What a setup link may show: who is signing up and what they join (team and role are null for a bare account). */
+export interface SetupLinkInfo { username: string; team_name: string | null; role: TeamRole | null }
+export interface SetupLinkRedeem { password: string }
 export interface SetupRequest { username: string; display_name?: string; password: string; team_name: string }
 export interface LoginRequest { username: string; password: string }
 export interface PasswordChangeRequest { current_password: string; new_password: string }

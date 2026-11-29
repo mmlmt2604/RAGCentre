@@ -1,7 +1,7 @@
 // Synthetic demonstration data. Names and text are invented; nothing here is a real result.
 import type { EnrichMode, MetadataSchema, PipelineConfig, Provider, ProviderTransport, ProviderType, QueryTransformConfig } from "../api/types";
 import { fp, rng, uuidFrom } from "./hash";
-import { ago, type CorpusRec, type DocRec } from "./store";
+import { ago, MOCK_TEAM_ID, type CorpusRec, type DocRec } from "./store";
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
 const str = (description: string, extra: Record<string, unknown> = {}) => ({ type: "string", description, ...extra });
@@ -107,13 +107,13 @@ export function provider(name: string, kind: Provider["kind"], type: string, con
     id, name, kind, type, config,
     fingerprint: fp({ kind, type, fields: kind === "vector_store" ? { id } : fields }),
     secrets: Object.fromEntries((t?.secret_keys ?? []).map((k) => [k, { source: "env" as const, set: false, env_var: null }])),
-    builtin: false, used_by_pipelines: 0,
+    builtin: false, team_id: MOCK_TEAM_ID, shared: false, used_by_pipelines: 0,
     created_at: ago(60 * 24 * 21), updated_at: ago(60 * 24 * 21),
     ...extra,
   };
 }
 
-export const builtinText = () => provider("builtin-text", "parser", "builtin_text", { impl_version: 1 }, { builtin: true, created_at: ago(60 * 24 * 30) });
+export const builtinText = () => provider("builtin-text", "parser", "builtin_text", { impl_version: 1 }, { builtin: true, team_id: null, created_at: ago(60 * 24 * 30) });
 
 export function allProviders(): Provider[] {
   return [
@@ -132,8 +132,8 @@ export function allProviders(): Provider[] {
 
 export const supportSchema = { fields: { lang: { type: "str" as const, default: "en" }, product: { type: "str" as const, default: "core" }, year: { type: "int" as const, default: 2025 } } };
 
-export function corpus(name: string, schema: MetadataSchema = supportSchema, createdDaysAgo = 30): CorpusRec {
-  return { id: uuidFrom(`corpus:${name}`), name, metadata_schema: schema, active_pipeline_id: null, created_at: ago(60 * 24 * createdDaysAgo) };
+export function corpus(name: string, schema: MetadataSchema = supportSchema, createdDaysAgo = 30, teamId: string = MOCK_TEAM_ID): CorpusRec {
+  return { id: uuidFrom(`corpus:${name}`), team_id: teamId, name, metadata_schema: schema, active_pipeline_id: null, created_at: ago(60 * 24 * createdDaysAgo) };
 }
 
 const AREAS = ["billing", "api", "auth", "sso", "webhooks", "exports", "admin", "onboarding", "integrations", "security", "mobile", "reports"];
