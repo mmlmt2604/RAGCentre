@@ -23,7 +23,6 @@ export type ResponseChecks = [
   Assignable<S["SharedProvider"], T.SharedProvider>,
   Assignable<S["Page_Union_Provider__SharedProvider__"], T.Page<T.ProviderInfo>>,
   Assignable<S["TeamProviderTestResult"], T.TeamProviderTestResult>,
-  Assignable<S["Page_Provider_"], T.Page<T.Provider>>,
   Assignable<S["ProviderTestResult"], T.ProviderTestResult>,
   Assignable<S["OcrService"], T.OcrService>,
   Assignable<S["OcrStatus"], T.OcrStatus>,
@@ -70,6 +69,14 @@ export type ResponseChecks = [
   Assignable<S["ApiKey"], T.ApiKey>,
   Assignable<S["Page_ApiKey_"], T.Page<T.ApiKey>>,
   Assignable<S["ApiKeyCreated"], T.ApiKeyCreated>,
+  Assignable<S["AuditEvent"], T.AuditEvent>,
+  Assignable<S["Page_AuditEvent_"], T.Page<T.AuditEvent>>,
+  Assignable<S["User"], T.User>,
+  Assignable<S["Page_User_"], T.Page<T.User>>,
+  Assignable<S["UserCreated"], T.UserCreated>,
+  Assignable<S["SetupLink"], T.SetupLink>,
+  Assignable<S["PublishedProvider"], T.PublishedProvider>,
+  Assignable<S["Page_PublishedProvider_"], T.Page<T.PublishedProvider>>,
 ];
 
 // ---- request bodies: UI -> backend -----------------------------------------------------------
@@ -88,4 +95,9 @@ export type RequestChecks = [
   Assignable<T.MemberPut, S["MemberPut"]>,
   Assignable<T.SetupLinkRedeem, S["SetupLinkRedeem"]>,
   Assignable<T.ApiKeyCreate, S["ApiKeyCreate"]>,
+  Assignable<T.TeamCreate, S["TeamCreate"]>,
+  Assignable<T.TeamPatch, S["TeamPatch"]>,
+  Assignable<T.UserCreate, S["UserCreate"]>,
+  Assignable<T.UserPatch, S["UserPatch"]>,
+  Assignable<T.SetupLinkIssue, S["SetupLinkIssue"]>,
 ];

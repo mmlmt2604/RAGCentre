@@ -1227,6 +1227,26 @@ export interface paths {
         patch: operations["patch_user_v1_users__user_id__patch"];
         trace?: never;
     };
+    "/v1/users/{user_id}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get User Keys
+         * @description The keys this user created, in every team. Disabling the user revokes all of them.
+         */
+        get: operations["get_user_keys_v1_users__user_id__keys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/users/{user_id}/setup-link": {
         parameters: {
             query?: never;
@@ -2332,10 +2352,10 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
-        /** Page[Provider] */
-        Page_Provider_: {
+        /** Page[PublishedProvider] */
+        Page_PublishedProvider_: {
             /** Items */
-            items: components["schemas"]["Provider"][];
+            items: components["schemas"]["PublishedProvider"][];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -2688,6 +2708,50 @@ export interface components {
             transport: "checked_http" | "local_store" | "builtin" | "native_remote";
             /** Type */
             type: string;
+        };
+        /**
+         * PublishedProvider
+         * @description A shared provider as its publisher sees it: the full record and the teams it is enabled for.
+         */
+        PublishedProvider: {
+            /** Builtin */
+            builtin: boolean;
+            /** Config */
+            config: {
+                [key: string]: unknown;
+            };
+            /** Created At */
+            created_at: string;
+            /** Enabled Team Ids */
+            enabled_team_ids: string[];
+            /** Fingerprint */
+            fingerprint: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "parser" | "chunker" | "embedder" | "reranker" | "vector_store" | "llm";
+            /** Name */
+            name: string;
+            /** Secrets */
+            secrets: {
+                [key: string]: components["schemas"]["SecretState"];
+            };
+            /**
+             * Shared
+             * @default false
+             */
+            shared: boolean;
+            /** Team Id */
+            team_id: string | null;
+            /** Type */
+            type: string;
+            /** Updated At */
+            updated_at: string;
+            /** Used By Pipelines */
+            used_by_pipelines: number;
         };
         /** QueryCount */
         QueryCount: {
@@ -5476,7 +5540,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_Provider_"];
+                    "application/json": components["schemas"]["Page_PublishedProvider_"];
                 };
             };
             /** @description Validation Error */
@@ -5509,7 +5573,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Provider"];
+                    "application/json": components["schemas"]["PublishedProvider"];
                 };
             };
             /** @description Validation Error */
@@ -6153,6 +6217,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_user_keys_v1_users__user_id__keys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ApiKey_"];
                 };
             };
             /** @description Validation Error */

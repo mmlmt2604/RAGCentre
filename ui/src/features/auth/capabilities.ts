@@ -12,14 +12,18 @@ export type Capability =
   | "corpus:write" // corpora, documents, pipelines, runs, evaluation
   | "providers:manage" // the team's providers and their secrets
   | "members:manage"
-  | "system:admin"; // OCR services and garbage collection
+  | "keys:own" // mint keys, and list and revoke one's own
+  | "keys:manage" // list and revoke every key of the team
+  | "audit:read" // the team's audit log
+  | "system:admin"; // teams, users, shared providers, OCR services and garbage collection
 
-const READ: Capability[] = ["corpus:read"];
+const READ: Capability[] = ["corpus:read", "keys:own"];
+const OWNER: Capability[] = [...READ, "corpus:write", "providers:manage", "members:manage", "keys:manage", "audit:read"];
 const CAPABILITIES: Record<Role, readonly Capability[]> = {
   viewer: READ,
   editor: [...READ, "corpus:write"],
-  owner: [...READ, "corpus:write", "providers:manage", "members:manage"],
-  platform_admin: [...READ, "corpus:write", "providers:manage", "members:manage", "system:admin"],
+  owner: OWNER,
+  platform_admin: [...OWNER, "system:admin"],
 };
 
 export const can = (role: Role | null, capability: Capability): boolean => role !== null && CAPABILITIES[role].includes(capability);
@@ -33,6 +37,8 @@ export function whoCan(capability: Capability): string {
       return "Editors and owners";
     case "providers:manage":
     case "members:manage":
+    case "keys:manage":
+    case "audit:read":
       return "Owners";
     default:
       return "Platform administrators";

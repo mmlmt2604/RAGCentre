@@ -347,6 +347,35 @@ export interface LoginRequest { username: string; password: string }
 export interface PasswordChangeRequest { current_password: string; new_password: string }
 export interface CsrfToken { token: string }
 export interface AuthSession { csrf: string; user: Me }
-export interface ApiKeyCreate { name: string; scope: "read" | "full" }
-export interface ApiKeyCreated { id: UUID; name: string; scope: "read" | "full"; key: string; created_at: ISODate }
-export interface ApiKey { id: UUID; name: string; scope: "read" | "full"; created_at: ISODate; last_used_at: ISODate | null }
+export type KeyScope = "read" | "full";
+export interface ApiKeyCreate { name: string; scope: KeyScope; expires_at?: ISODate | null }
+/** What a key's list and its creation dialog show: the team it opens, what it can do, who made it and when it stops working. */
+export interface ApiKey {
+  id: UUID; name: string; scope: KeyScope; team_id: UUID; team_name: string; team_slug: string;
+  created_by_user_id: UUID; creator_username: string; expires_at: ISODate; created_at: ISODate; last_used_at: ISODate | null;
+}
+/** The secret appears here and nowhere else. */
+export interface ApiKeyCreated extends ApiKey { key: string }
+
+export interface AuditEvent {
+  id: number; at: ISODate; actor_kind: "session" | "key" | "anonymous"; actor_id: string | null; team_id: UUID | null;
+  action: string; target_type: string | null; target_id: string | null; outcome: string;
+  key_creator_user_id: string | null; key_scope: KeyScope | null;
+}
+
+export interface TeamCreate { name: string; slug?: string | null }
+export interface TeamPatch {
+  name?: string | null; slug?: string | null; status?: "active" | "archived" | null;
+  external_group?: string | null; external_default_role?: TeamRole | null;
+}
+export interface User {
+  id: UUID; username: string; display_name: string; status: "active" | "disabled"; is_platform_admin: boolean;
+  created_at: ISODate; memberships: Membership[]; setup_pending: boolean;
+}
+export interface UserCreate { username: string; display_name?: string; team_id?: UUID | null; role?: TeamRole | null; is_platform_admin?: boolean }
+export interface UserPatch { display_name?: string | null; status?: "active" | "disabled" | null }
+export interface SetupLink { token: string; expires_at: ISODate }
+export interface SetupLinkIssue { team_id?: UUID | null; role?: TeamRole | null }
+export interface UserCreated { user: User; setup_link: SetupLink }
+/** A shared provider as its publisher sees it: the whole record, and the teams it is enabled for. */
+export interface PublishedProvider extends Provider { enabled_team_ids: UUID[] }

@@ -22,6 +22,10 @@ import type {
   Member,
   MemberCandidate,
   MemberPut,
+  ApiKey,
+  ApiKeyCreate,
+  ApiKeyCreated,
+  AuditEvent,
   MetadataSchema,
   NodeRun,
   OcrStatus,
@@ -34,6 +38,15 @@ import type {
   PipelineStatus,
   Provider,
   ProviderInfo,
+  PublishedProvider,
+  SetupLink,
+  SetupLinkIssue,
+  User,
+  UserCreate,
+  UserCreated,
+  UserPatch,
+  TeamCreate,
+  TeamPatch,
   ProviderCheck,
   ProviderCreate,
   ProviderType,
@@ -72,6 +85,11 @@ export const keys = {
   authConfig: ["auth", "config"] as const,
   me: ["auth", "me"] as const,
   teams: ["auth", "teams"] as const,
+  teamKeys: ["keys"] as const,
+  audit: (params: Record<string, string | undefined>) => ["audit", params] as const,
+  users: ["users"] as const,
+  userKeys: (id: string) => ["users", id, "keys"] as const,
+  sharedProviders: ["shared-providers"] as const,
   members: (teamId: string) => ["teams", teamId, "members"] as const,
   candidates: (teamId: string, q: string) => ["teams", teamId, "candidates", q] as const,
   setupLink: (token: string) => ["setup-link", token] as const,
@@ -224,6 +242,127 @@ export function useRemoveMember(teamId: string) {
 }
 
 export type { TeamRole };
+
+// ---------- Keys ----------
+
+/** The active team's keys: every key for an owner, one's own for anyone else. */
+export function useKeys() {
+  return useQuery({ queryKey: keys.teamKeys, queryFn: () => request<Page<ApiKey>>("/keys", { query: { limit: 500 } }), retry: false });
+}
+
+export function useCreateKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ApiKeyCreate) => request<ApiKeyCreated>("/keys", { method: "POST", body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.teamKeys }),
+  });
+}
+
+export function useRevokeKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => request<void>(`/keys/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.teamKeys });
+      void qc.invalidateQueries({ queryKey: ["users"] });
+    },
+  });
+}
+
+// ---------- Audit ----------
+
+/** One team's audit events, or every team's (`teamId` null, platform administrators only), newest first. */
+export function useAudit(teamId: string | null, filters: { action?: string; actor_kind?: string }, enabled = true) {
+  const query = { ...filters, limit: 100 };
+  return useQuery({
+    queryKey: keys.audit({ team: teamId ?? "*", ...filters }),
+    queryFn: () => request<Page<AuditEvent>>(teamId ? `/teams/${teamId}/audit` : "/audit", { query }),
+    enabled,
+    retry: false,
+  });
+}
+
+// ---------- Platform administration ----------
+
+export function useCreateTeam() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: TeamCreate) => request<Team>("/teams", { method: "POST", body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.teams }),
+  });
+}
+
+export function usePatchTeam() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: TeamPatch & { id: string }) => request<Team>(`/teams/${id}`, { method: "PATCH", body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.teams }),
+  });
+}
+
+export function useUsers() {
+  return useQuery({ queryKey: keys.users, queryFn: () => request<Page<User>>("/users", { query: { limit: 500 } }), retry: false });
+}
+
+/** The keys disabling this user would revoke, in every team. */
+export function useUserKeys(id: string | null) {
+  return useQuery({
+    queryKey: keys.userKeys(id ?? ""),
+    queryFn: () => request<Page<ApiKey>>(`/users/${id}/keys`),
+    enabled: Boolean(id),
+    retry: false,
+    gcTime: 0,
+  });
+}
+
+export function useCreateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UserCreate) => request<UserCreated>("/users", { method: "POST", body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.users }),
+  });
+}
+
+export function usePatchUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: UserPatch & { id: string }) => request<User>(`/users/${id}`, { method: "PATCH", body }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.users });
+      void qc.invalidateQueries({ queryKey: keys.teamKeys });
+    },
+  });
+}
+
+export function useReissueSetupLink() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: SetupLinkIssue & { id: string }) => request<SetupLink>(`/users/${id}/setup-link`, { method: "POST", body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.users }),
+  });
+}
+
+/** Every shared provider with the teams it is enabled for. Platform administrators only. */
+export function useSharedProviders(enabled = true) {
+  return useQuery({
+    queryKey: keys.sharedProviders,
+    queryFn: () => request<Page<PublishedProvider>>("/shared-providers", { query: { limit: 500 } }),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useSetProviderEnabled() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ providerId, teamId, enabled }: { providerId: string; teamId: string; enabled: boolean }) =>
+      request<void>(`/providers/${providerId}/teams/${teamId}`, { method: enabled ? "PUT" : "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.sharedProviders });
+      void qc.invalidateQueries({ queryKey: keys.providers });
+    },
+  });
+}
 
 export function useChangePassword() {
   const qc = useQueryClient();
@@ -458,11 +597,16 @@ function useInvalidateProviders() {
   };
 }
 
-export function useCreateProvider() {
+/** Create a provider the team owns, or (`shared`, platform administrators) publish one every team can be given. */
+export function useCreateProvider(shared = false) {
   const invalidate = useInvalidateProviders();
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: ProviderCreate) => request<Provider>("/providers", { method: "POST", body }),
-    onSuccess: invalidate,
+    mutationFn: (body: ProviderCreate) => request<Provider>(shared ? "/shared-providers" : "/providers", { method: "POST", body }),
+    onSuccess: (p) => {
+      invalidate(p);
+      if (shared) void qc.invalidateQueries({ queryKey: keys.sharedProviders });
+    },
   });
 }
 
