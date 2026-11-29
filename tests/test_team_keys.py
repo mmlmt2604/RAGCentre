@@ -248,3 +248,54 @@ def test_api_enforces_expiry_maximum(env: Env) -> None:
         assert response.status_code == 422
     key = _mint(env.admin, "a", expires_at=after(365 * DAY))
     assert key["expires_at"] == after(365 * DAY)
+
+
+def test_read_key_is_refused_on_every_write_route_from_the_policy_table(env: Env) -> None:
+    import re
+
+    from ragcentre.api.policy import ROUTES, Policy
+    from teams_support import snapshot
+
+    env.create_team("a")
+    caller = env.key(_mint(env.admin, "a")["key"])
+    before = snapshot(env.ctx)
+    for route in ROUTES:
+        if route.method not in {"POST", "PUT", "PATCH", "DELETE"} or route.policy in {Policy.PUBLIC, Policy.READ}:
+            continue
+        path = re.sub(r"\{[^}]+\}", "missing", route.template).removeprefix("/v1")
+        response = caller.request(route.method, path, json={"name": "must-not-exist"})
+        assert response.status_code == 403, (route, response.text)
+        assert response.json()["error"]["code"] == "forbidden", (route, response.text)
+        assert snapshot(env.ctx) == before
+
+
+def test_full_key_is_refused_on_every_management_route_from_the_policy_table(env: Env) -> None:
+    import re
+
+    from ragcentre.api.capabilities import Capability
+    from ragcentre.api.policy import ROUTES
+    from teams_support import snapshot
+
+    env.create_team("a")
+    caller = env.key(_mint(env.admin, "a", "full")["key"])
+    before = snapshot(env.ctx)
+    forbidden = {Capability.PROVIDERS_MANAGE, Capability.MEMBERS_MANAGE, Capability.KEYS_MANAGE, Capability.KEYS_OWN}
+    for route in ROUTES:
+        if route.capability not in forbidden:
+            continue
+        path = re.sub(r"\{[^}]+\}", "missing", route.template).removeprefix("/v1")
+        response = caller.request(route.method, path, json={})
+        assert response.status_code == 403, (route, response.text)
+        assert response.json()["error"]["code"] == "forbidden", (route, response.text)
+        assert snapshot(env.ctx) == before
+
+
+def test_promoting_a_read_key_creator_does_not_widen_scope(env: Env) -> None:
+    team = env.create_team("a")
+    member = env.onboard("member", team["id"], "viewer")
+    key = _mint(member, "a")
+    assert env.admin.put(f"/teams/{team['id']}/members/member", json={"role": "owner"}).status_code == 200
+    caller = env.key(key["key"])
+    identity = caller.get("/auth/whoami").json()
+    assert identity["scope"] == identity["effective_scope"] == "read" and identity["role_cap"] == "owner"
+    assert caller.post("/corpora", json={"name": "no"}).status_code == 403
