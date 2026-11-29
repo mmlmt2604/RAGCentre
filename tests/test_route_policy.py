@@ -220,3 +220,31 @@ def test_lifespan_still_reaches_the_application(ctx_with_account: tuple[AppConte
 
     with TestClient(RequestGuard(Starlette(lifespan=lifespan), ctx)):
         assert started == [True]
+
+
+# ---- capabilities ----------------------------------------------------------------------------------
+
+
+def test_every_non_public_route_names_a_capability_or_is_open_to_any_authenticated_caller() -> None:
+    from ragcentre.api.policy import ANY_AUTHENTICATED
+
+    for route in ROUTES:
+        if route.policy is Policy.PUBLIC or (route.method, route.template) in ANY_AUTHENTICATED:
+            assert route.capability is None, route
+        else:
+            assert route.capability is not None, route
+    assert {(r.method, r.template) for r in ROUTES} >= ANY_AUTHENTICATED
+
+
+def test_a_route_without_a_capability_fails_when_the_table_loads() -> None:
+    with pytest.raises(ValueError, match="needs a capability"):
+        PolicyTable([RoutePolicy("GET", "/v1/forgot-the-capability", Policy.FULL)])
+    PolicyTable([RoutePolicy("GET", "/v1/open", Policy.PUBLIC)])
+
+
+def test_admin_routes_need_a_capability_only_platform_administrators_hold() -> None:
+    from ragcentre.api.capabilities import PLATFORM_ONLY, ROLE_CAPABILITIES
+
+    assert PLATFORM_ONLY.isdisjoint(set().union(*ROLE_CAPABILITIES.values()))
+    for route in ROUTES:
+        assert (route.policy is Policy.ADMIN) == (route.capability in PLATFORM_ONLY), route

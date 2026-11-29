@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Response
 
-from ragcentre.api.deps import get_ctx, require_session
+from ragcentre.api.deps import get_ctx, get_team, require_session
 from ragcentre.context import AppContext
 from ragcentre.errors import NotFound
 from ragcentre.models import api
@@ -13,13 +15,15 @@ router = APIRouter(tags=["keys"], dependencies=[Depends(require_session)])
 
 
 @router.get("/keys", response_model=api.Page[api.ApiKey])
-def list_keys(ctx: AppContext = Depends(get_ctx)) -> api.Page[api.ApiKey]:
+def list_keys(ctx: AppContext = Depends(get_ctx), team: dict[str, Any] = Depends(get_team)) -> api.Page[api.ApiKey]:
     items = [api.ApiKey(**k) for k in ctx.accounts.list_keys()]
     return api.Page[api.ApiKey](items=items, next_cursor=None)
 
 
 @router.post("/keys", response_model=api.ApiKeyCreated, status_code=201)
-def create_key(body: api.ApiKeyCreate, ctx: AppContext = Depends(get_ctx)) -> api.ApiKeyCreated:
+def create_key(
+    body: api.ApiKeyCreate, ctx: AppContext = Depends(get_ctx), team: dict[str, Any] = Depends(get_team)
+) -> api.ApiKeyCreated:
     created = ctx.accounts.create_key(body.name, body.scope)
     return api.ApiKeyCreated(
         id=created["id"],

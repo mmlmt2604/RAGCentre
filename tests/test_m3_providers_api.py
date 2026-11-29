@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from ragcentre.api.app import create_app
 from ragcentre.context import AppContext, open_context
 from ragcentre.settings import Settings
+from ragcentre.teams import create_team
 from ragcentre.testing.fakes import EMBEDDER_URL, PARSER_URL, RERANKER_URL, FakeServices
 
 
@@ -256,6 +257,7 @@ def test_no_secret_in_any_response_or_log(tmp_path: Path, caplog: pytest.LogCapt
     fakes = FakeServices()
     ctx = open_context(Settings(data_dir=tmp_path, secret_key=Fernet.generate_key().decode()),
                        http_client_factory=fakes.client_factory)  # fmt: skip
+    create_team(ctx.db, "main")
     caplog.set_level(logging.DEBUG, logger="ragcentre")
     bodies: list[str] = []
     try:

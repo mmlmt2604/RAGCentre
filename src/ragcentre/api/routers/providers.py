@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Response
 
-from ragcentre.api.deps import get_ctx
+from ragcentre.api.deps import get_ctx, get_team
 from ragcentre.api.pagination import PageParams, page_params
 from ragcentre.context import AppContext
 from ragcentre.models import api
@@ -74,7 +74,9 @@ def list_provider_types(params: PageParams = Depends(page_params)) -> api.Page[a
 
 @router.get("/providers", response_model=api.Page[api.Provider])
 def list_providers(
-    params: PageParams = Depends(page_params), ctx: AppContext = Depends(get_ctx)
+    params: PageParams = Depends(page_params),
+    ctx: AppContext = Depends(get_ctx),
+    team: dict[str, Any] = Depends(get_team),
 ) -> api.Page[api.Provider]:
     usage = ctx.providers.usage_counts()
     part, nxt = params.page(ctx.providers.list())
@@ -82,7 +84,9 @@ def list_providers(
 
 
 @router.post("/providers", response_model=api.Provider, status_code=201)
-def create_provider(body: api.ProviderCreate, ctx: AppContext = Depends(get_ctx)) -> api.Provider:
+def create_provider(
+    body: api.ProviderCreate, ctx: AppContext = Depends(get_ctx), team: dict[str, Any] = Depends(get_team)
+) -> api.Provider:
     row = ctx.providers.create(body.name, body.kind, body.type, body.config)
     return provider_out(ctx, row)
 
