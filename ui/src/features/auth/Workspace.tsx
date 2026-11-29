@@ -85,7 +85,9 @@ export function WorkspaceProvider({ me, children }: { me: Me; children: ReactNod
 
   useEffect(
     () =>
-      onApiProblem(({ error, team }) => {
+      onApiProblem(({ error, team, path }) => {
+        // Who is signed in is read by the gate; its own failure must not ask it to read again, or it never stops.
+        if (path.startsWith("/auth/")) return;
         if (error.code === "team_archived" && activeRef.current) {
           const id = activeRef.current;
           setArchived((prev) => new Set(prev).add(id));

@@ -1,5 +1,5 @@
 import { Trash2, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { useState, type SelectHTMLAttributes } from "react";
 import { ApiError } from "../../api/client";
 import { useMemberCandidates, useMembers, usePutMember, useRemoveMember } from "../../api/hooks";
 import type { Member, TeamRole } from "../../api/types";
@@ -16,9 +16,9 @@ import { useWorkspace } from "../auth/workspaceContext";
 
 const ROLES: TeamRole[] = ["viewer", "editor", "owner"];
 
-function RoleSelect({ value, onChange, label, disabled }: { value: TeamRole; onChange: (role: TeamRole) => void; label: string; disabled?: boolean }) {
+function RoleSelect({ value, onChange, label, ...rest }: Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange" | "value"> & { value: TeamRole; onChange: (role: TeamRole) => void; label?: string }) {
   return (
-    <Select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as TeamRole)}>
+    <Select {...rest} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as TeamRole)}>
       {ROLES.map((r) => (
         <option key={r} value={r}>
           {ROLE_LABEL[r]}
@@ -55,7 +55,7 @@ function AddMember({ teamId, teamName }: { teamId: string; teamName: string }) {
         <Field label="Username" error={short ? "Type at least 3 characters." : null}>
           {(a) => <TextInput {...a} mono value={term} onChange={(e) => setTerm(e.target.value)} autoComplete="off" />}
         </Field>
-        <Field label="Role">{(a) => <RoleSelect {...a} label="Role to give" value={role} onChange={setRole} />}</Field>
+        <Field label="Role">{(a) => <RoleSelect {...a} value={role} onChange={setRole} />}</Field>
       </div>
       {put.error ? <Problem error={put.error} /> : null}
       {candidates.isError ? <Problem error={candidates.error} /> : null}

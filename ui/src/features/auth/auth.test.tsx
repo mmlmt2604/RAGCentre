@@ -21,7 +21,7 @@ describe("authentication", () => {
     expect(await screen.findByRole("link", { name: "support-docs" })).toBeInTheDocument();
   });
 
-  it("creates the single account from first-run setup and signs straight in", async () => {
+  it("creates the first account from first-run setup and signs straight in", async () => {
     const user = userEvent.setup();
     const { state } = renderApp("/setup", "empty", clearAccounts);
     await screen.findByRole("heading", { name: "Create your account" });

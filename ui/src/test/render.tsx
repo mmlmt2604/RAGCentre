@@ -23,8 +23,10 @@ afterEach(() => {
 afterAll(() => server.close());
 
 /** Render the whole app at `path` against the mock API in the given scenario. */
-export function renderApp(path: string, scenario: ScenarioName = "ready", setup?: (state: ReturnType<typeof loadScenario>) => void) {
+export function renderApp(path: string | ((state: ReturnType<typeof loadScenario>) => string), scenario: ScenarioName = "ready", setup?: (state: ReturnType<typeof loadScenario>) => void) {
   const state = loadScenario(scenario);
+  // Each render starts as a fresh browser tab: no team chosen yet. A test may choose one in `setup`.
+  window.sessionStorage.clear();
   // Feature tests drive the app as a signed-in account. Tests for first-run setup or the auth gate
   // clear this in their setup callback to model the empty, unauthenticated server.
   if (state.users.length === 0) {
@@ -33,11 +35,9 @@ export function renderApp(path: string, scenario: ScenarioName = "ready", setup?
   }
   setup?.(state);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // Each render starts as a fresh browser tab: nobody signed in, no team chosen.
   attachQueryClient(queryClient);
   setScope({ actor: null, team: null });
-  window.sessionStorage.clear();
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const router = createMemoryRouter(routes, { initialEntries: [typeof path === "function" ? path(state) : path] });
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
