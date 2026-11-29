@@ -28,7 +28,6 @@ import uvicorn
 from ragcentre.api.app import create_app
 from ragcentre.context import open_context
 from ragcentre.settings import Settings
-from teams_support import first_team
 
 from ragcentre_mcp.api import ApiError, RagcentreApi
 from ragcentre_mcp.server import Options, StartupError, build_server, startup
@@ -54,9 +53,10 @@ def wait_ready(client: httpx.Client, pid: str) -> None:
 def backend(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
     path: Path = tmp_path_factory.mktemp("mcp-backend-contract")
     ctx = open_context(Settings(data_dir=path, workers=0, discovery_urls="off"))
-    user = ctx.accounts.create_account("contract-user", "", "contract-release-password")
-    read = ctx.accounts.create_key("contract-read", "read", team_id=first_team(ctx))
-    full = ctx.accounts.create_key("contract-full", "full", team_id=first_team(ctx))
+    user = ctx.accounts.create_account("contract-user", "", "contract-release-password", team_name="main")
+    team_id = str(ctx.db.scalar("SELECT id FROM teams"))
+    read = ctx.accounts.create_key("contract-read", "read", team_id=team_id)
+    full = ctx.accounts.create_key("contract-full", "full", team_id=team_id)
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     url = f"http://127.0.0.1:{listener.getsockname()[1]}"
@@ -199,7 +199,9 @@ async def test_real_backend_supports_chunk_fetch(backend: dict[str, Any]) -> Non
 
 
 async def test_revoked_key_fails_next_backend_read(backend: dict[str, Any]) -> None:
-    key = backend["ctx"].accounts.create_key("revocation-contract", "read", team_id=first_team(backend["ctx"]))
+    key = backend["ctx"].accounts.create_key(
+        "revocation-contract", "read", team_id=str(backend["ctx"].db.scalar("SELECT id FROM teams"))
+    )
     api = RagcentreApi(backend["url"], key["key"])
     try:
         assert await api.corpora()
@@ -263,7 +265,9 @@ async def test_real_tool_output_budget(backend: dict[str, Any]) -> None:
 
 
 async def test_real_tools_fail_after_revocation(backend: dict[str, Any]) -> None:
-    key = backend["ctx"].accounts.create_key("tool-revocation-contract", "read", team_id=first_team(backend["ctx"]))
+    key = backend["ctx"].accounts.create_key(
+        "tool-revocation-contract", "read", team_id=str(backend["ctx"].db.scalar("SELECT id FROM teams"))
+    )
     async with tools(backend, token=key["key"]) as client:
         assert not (await client.call_tool("search", {"query": "warranty"})).is_error
         assert backend["ctx"].accounts.revoke_key(key["id"])
