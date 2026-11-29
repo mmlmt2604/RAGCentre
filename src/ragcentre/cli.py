@@ -13,6 +13,7 @@ import ipaddress
 import json
 import logging
 import mimetypes
+import os
 import signal
 import sys
 import threading
@@ -1149,6 +1150,101 @@ def account_reset_password() -> None:
     finally:
         ctx.close()
     typer.echo(f"Password reset for {user['username']}.")
+
+
+def _setup_link_url(token: str) -> str:
+    base = os.environ.get("RAGCENTRE_URL", "http://127.0.0.1:8700").rstrip("/")
+    return f"{base}/join/{token}"
+
+
+def _print_setup_link(link: dict[str, str]) -> None:
+    typer.echo(f"Setup link (shown once, expires {link['expires_at']}):")
+    typer.echo(f"  {_setup_link_url(link['token'])}")
+
+
+@account_app.command("create-user")
+def account_create_user(
+    username: Annotated[str, typer.Argument(help="Sign-in name for the new user.")],
+    display_name: Annotated[str, typer.Option("--display-name", help="Shown name (optional).")] = "",
+    team: Annotated[str | None, typer.Option("--team", help="Team id or slug to join when the link is used.")] = None,
+    role: Annotated[str | None, typer.Option("--role", help="viewer, editor or owner (with --team).")] = None,
+    platform_admin: Annotated[bool, typer.Option("--platform-admin", help="Make a platform administrator.")] = False,
+) -> None:
+    """Create a user without a password and print the one-time link they use to choose one.
+
+    Works on the data directory directly, like 'account init', so it needs no running server."""
+    from ragcentre.context import open_context
+    from ragcentre.errors import RagError
+
+    ctx = open_context(_settings())
+    try:
+        team_id = None
+        if team is not None:
+            found = ctx.accounts.team_ref(team)
+            if found is None:
+                _fail(f"No team {team!r} exists.")
+            team_id = found["id"]
+        user, link = ctx.accounts.create_user(
+            username, display_name, team_id=team_id, role=role, is_platform_admin=platform_admin
+        )
+    except RagError as exc:
+        _fail(str(exc))
+    finally:
+        ctx.close()
+    typer.echo(f"Created user {user['username']} ({user['id']}).")
+    _print_setup_link(link)
+
+
+@account_app.command("setup-link")
+def account_setup_link(
+    username: Annotated[str, typer.Argument(help="The user to issue a new link for.")],
+    team: Annotated[str | None, typer.Option("--team", help="Team id or slug to join (with --role).")] = None,
+    role: Annotated[str | None, typer.Option("--role", help="viewer, editor or owner (with --team).")] = None,
+) -> None:
+    """Issue a new setup link, replacing the user's unused one. Using it also sets a new password."""
+    from ragcentre.context import open_context
+    from ragcentre.errors import RagError
+
+    ctx = open_context(_settings())
+    try:
+        user = ctx.accounts.user_by_name(username)
+        if user is None:
+            _fail(f"No user named {username!r} exists.")
+        team_id = None
+        if team is not None:
+            found = ctx.accounts.team_ref(team)
+            if found is None:
+                _fail(f"No team {team!r} exists.")
+            team_id = found["id"]
+        link = ctx.accounts.reissue_setup_link(user["id"], team_id=team_id, role=role)
+    except RagError as exc:
+        _fail(str(exc))
+    finally:
+        ctx.close()
+    _print_setup_link(link)
+
+
+@team_app.command("members")
+def team_members(team: Annotated[str, typer.Argument(help="Team id or slug.")]) -> None:
+    """List a team's members and their roles (reads the data directory directly)."""
+    from ragcentre.context import open_context
+    from ragcentre.teams import list_members
+
+    ctx = open_context(_settings())
+    try:
+        found = ctx.accounts.team_ref(team)
+        if found is None:
+            _fail(f"No team {team!r} exists.")
+        members = list_members(ctx.db, found["id"])
+    finally:
+        ctx.close()
+    _emit(
+        members,
+        lambda: _table(
+            ["USERNAME", "ROLE", "STATUS", "SOURCE"],
+            [[m["username"], m["role"], m["status"], ",".join(m["sources"])] for m in members],
+        ),
+    )
 
 
 def main() -> None:  # pragma: no cover
