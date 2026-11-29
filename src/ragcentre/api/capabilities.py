@@ -23,6 +23,7 @@ class Capability(StrEnum):
     TEAMS_MANAGE = "teams:manage"
     SHARED_PROVIDERS_MANAGE = "shared_providers:manage"
     SYSTEM_ADMIN = "system:admin"
+    USERS_MANAGE = "users:manage"  # create, disable and reissue links for users
 
 
 _C = Capability
@@ -31,7 +32,7 @@ _EDITOR: Final = _VIEWER | {_C.CORPUS_WRITE}
 _OWNER: Final = _EDITOR | {_C.PROVIDERS_MANAGE, _C.MEMBERS_MANAGE, _C.KEYS_MANAGE, _C.AUDIT_READ}
 
 # Held only by platform administrators, never through a team role.
-PLATFORM_ONLY: Final = frozenset({_C.TEAMS_MANAGE, _C.SHARED_PROVIDERS_MANAGE, _C.SYSTEM_ADMIN})
+PLATFORM_ONLY: Final = frozenset({_C.TEAMS_MANAGE, _C.SHARED_PROVIDERS_MANAGE, _C.SYSTEM_ADMIN, _C.USERS_MANAGE})
 PLATFORM_ADMIN: Final = frozenset(Capability)
 
 ROLE_CAPABILITIES: Final[dict[str, frozenset[Capability]]] = {"viewer": _VIEWER, "editor": _EDITOR, "owner": _OWNER}

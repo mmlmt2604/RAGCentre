@@ -55,6 +55,15 @@ class Action(StrEnum):
     NODE_RUN_RETRY = "node_run.retry"
     EVAL_DATASET_DELETE = "eval_dataset.delete"
     EVAL_RUN_CREATE = "eval_run.create"
+    USER_CREATE = "user.create"
+    USER_UPDATE = "user.update"
+    USER_DISABLE = "user.disable"
+    USER_ENABLE = "user.enable"
+    SETUP_LINK_CREATE = "setup_link.create"
+    SETUP_LINK_REDEEM = "setup_link.redeem"
+    SETUP_LINK_FAILED = "setup_link.failed"
+    MEMBERSHIP_SET = "membership.set"
+    MEMBERSHIP_REMOVE = "membership.remove"
     TEAM_CREATE = "team.create"
     TEAM_UPDATE = "team.update"
     TEAM_ARCHIVE = "team.archive"
@@ -81,6 +90,7 @@ class TargetType(StrEnum):
 class Outcome(StrEnum):
     OK = "ok"
     INVALID_CREDENTIALS = "invalid_credentials"
+    INVALID_LINK = "invalid_link"  # a setup link that was unknown, used, replaced or expired
     # A denied call: the code of the refusal the caller received.
     FORBIDDEN = "forbidden"
     NOT_FOUND = "not_found"
@@ -115,6 +125,16 @@ REGISTRY: Final[dict[Action, ActionSpec]] = {
     ),
     Action.AUTH_LOGOUT: ActionSpec(),
     Action.AUTH_PASSWORD_CHANGE: ActionSpec(_T.USER),
+    Action.USER_CREATE: ActionSpec(_T.USER),
+    Action.USER_UPDATE: ActionSpec(_T.USER),
+    Action.USER_DISABLE: ActionSpec(_T.USER),
+    Action.USER_ENABLE: ActionSpec(_T.USER),
+    Action.SETUP_LINK_CREATE: ActionSpec(_T.USER),
+    Action.SETUP_LINK_REDEEM: ActionSpec(_T.USER),
+    # The user a failed attempt named is recorded when the token matched a link, never anything the caller typed.
+    Action.SETUP_LINK_FAILED: ActionSpec(_T.USER, frozenset({Outcome.INVALID_LINK}), Outcome.INVALID_LINK, capped=True),
+    Action.MEMBERSHIP_SET: ActionSpec(_T.USER),
+    Action.MEMBERSHIP_REMOVE: ActionSpec(_T.USER),
     Action.KEY_CREATE: ActionSpec(_T.KEY),
     Action.KEY_REVOKE: ActionSpec(_T.KEY),
     Action.PROVIDER_CREATE: ActionSpec(_T.PROVIDER),

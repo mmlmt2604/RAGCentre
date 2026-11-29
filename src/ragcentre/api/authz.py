@@ -54,6 +54,7 @@ _DEFAULT_ACTIONS: Final = {
     Capability.TEAMS_MANAGE: "manage teams",
     Capability.SHARED_PROVIDERS_MANAGE: "manage shared providers",
     Capability.SYSTEM_ADMIN: "run system maintenance",
+    Capability.USERS_MANAGE: "manage users",
 }
 
 
