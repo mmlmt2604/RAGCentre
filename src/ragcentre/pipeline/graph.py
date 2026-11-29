@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from ragcentre.chunking import get_strategy, options_with_defaults
 from ragcentre.enrichment import IMPL_VERSION as ENRICH_IMPL_VERSION
 from ragcentre.enrichment import effective_prompt, prompt_problems
-from ragcentre.hashing import CanonicalJsonError, canonical, fp, node_fp, pipeline_fp, sha256_text
+from ragcentre.hashing import CanonicalJsonError, canonical, fp, node_fp, pipeline_fp, require_team, sha256_text
 from ragcentre.models.pipeline import (
     INDEX_TYPES,
     ChunkNode,
@@ -482,8 +482,15 @@ def _json_ok(value: Any) -> bool:
     return True
 
 
-def resolve_pipeline(raw: Any, providers: ProviderLookup, existing_names: set[str] | None = None) -> Resolution:
-    """Validate a submitted pipeline and compute its fingerprints."""
+def resolve_pipeline(
+    raw: Any, providers: ProviderLookup, existing_names: set[str] | None = None, *, team_id: str
+) -> Resolution:
+    """Validate a submitted pipeline and compute its fingerprints.
+
+    ``team_id`` is the owning team of the corpus. It enters every node fingerprint, so two teams that
+    submit the same configuration get different nodes and never share a provider route.
+    """
+    require_team(team_id)
     if not isinstance(raw, dict):
         return Resolution([Problem(None, "", "A pipeline configuration must be a JSON object.")])
     try:
@@ -580,7 +587,7 @@ def resolve_pipeline(raw: Any, providers: ProviderLookup, existing_names: set[st
             config_fp = {"tokenizer": node.options.tokenizer}
             runtime = {"tokenizer": node.options.tokenizer}
             impl = NODE_IMPL_VERSIONS["index_fts"]
-        fingerprint = node_fp(node.type, impl, config_fp, upstream)
+        fingerprint = node_fp(team_id, node.type, impl, config_fp, upstream)
         fps[node_id] = fingerprint
         provider_ids.extend(ids)
         resolution.nodes.append(

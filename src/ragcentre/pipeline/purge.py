@@ -44,15 +44,28 @@ def release_document(conn: sqlite3.Connection, doc: sqlite3.Row | Mapping[str, A
         table = f"fts_{row['physical_name']}"
         conn.execute(f'DELETE FROM "{table}" WHERE document_id = ?', (document_id,))
 
-    if conn.execute("SELECT 1 FROM documents WHERE content_sha256 = ? AND id != ?", (content, document_id)).fetchone():
+    team_id = conn.execute("SELECT team_id FROM corpora WHERE id = ?", (doc["corpus_id"],)).fetchone()[0]
+    # Parsed text is kept per team, so another team's copy of the same bytes neither keeps this team's
+    # parse alive nor is removed with it. The raw blob itself is shared storage, and ``purge_blobs``
+    # deletes it only once no document and no parse entry of any team refers to it.
+    if conn.execute(
+        "SELECT 1 FROM documents d JOIN corpora c ON c.id = d.corpus_id "
+        "WHERE d.content_sha256 = ? AND d.id != ? AND c.team_id = ?",
+        (content, document_id, team_id),
+    ).fetchone():
         enqueue_task(conn, "purge_blobs", {"blobs": []})
         return []
     blobs = {content}
-    keys = {r[0] for r in conn.execute("SELECT cache_key FROM parse_cache WHERE content_sha256 = ?", (content,))}
-    # Pre-migration cache entries lack a content hash. Node definitions retain their route options.
+    keys = {
+        r[0]
+        for r in conn.execute(
+            "SELECT cache_key FROM parse_cache WHERE team_id = ? AND content_sha256 = ?", (team_id, content)
+        )
+    }
+    # Node definitions retain their route options, so keys can also be derived without the stored content hash.
     for row in conn.execute("SELECT resolved FROM nodes WHERE type = 'parse'"):
         routes = json.loads(row["resolved"])["runtime"]["routes"]
-        keys.update(parse_cache_key(route["provider_fp"], route["options"], content) for route in routes)
+        keys.update(parse_cache_key(team_id, route["provider_fp"], route["options"], content) for route in routes)
     for key in keys:
         row = conn.execute("DELETE FROM parse_cache WHERE cache_key = ? RETURNING blob_sha256", (key,)).fetchone()
         if row is not None:

@@ -15,6 +15,7 @@ from ragcentre.errors import Conflict, ErrorCode, GuardError, InvalidPipeline, N
 from ragcentre.hashing import collection_name, new_id
 from ragcentre.locks import index_catalog_lock
 from ragcentre.pipeline.graph import Resolution, resolve_pipeline
+from ragcentre.teams import corpus_team
 from ragcentre.timeutil import now_iso
 
 if TYPE_CHECKING:
@@ -92,7 +93,7 @@ def existing_pipeline_names(conn: sqlite3.Connection, corpus_id: str) -> set[str
 def resolve_for_corpus(ctx: AppContext, corpus_id: str, raw: Any) -> Resolution:
     with ctx.db.connection() as conn:
         names = existing_pipeline_names(conn, corpus_id)
-    team_id = ctx.db.scalar("SELECT team_id FROM corpora WHERE id = ?", (corpus_id,))
+    team_id = corpus_team(ctx.db, corpus_id)
 
     def visible(name: str) -> Any:
         """A provider the corpus's team may reference: platform-owned or its own. Another team's provider
@@ -103,7 +104,7 @@ def resolve_for_corpus(ctx: AppContext, corpus_id: str, raw: Any) -> Resolution:
         owner = ctx.db.scalar("SELECT team_id FROM providers WHERE id = ?", (row.id,))
         return row if owner is None or owner == team_id else None
 
-    return resolve_pipeline(raw, visible, names)
+    return resolve_pipeline(raw, visible, names, team_id=team_id)
 
 
 # ---- dry run --------------------------------------------------------------------------------------

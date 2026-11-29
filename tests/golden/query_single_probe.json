@@ -39,7 +39,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Warranty\n\nWarranty lasts twenty four months."
    },
    {
     "after": [],
@@ -65,7 +65,7 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twenty four months."
+    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
    },
    {
     "after": [],
@@ -78,7 +78,7 @@
       0.0
      ]
     },
-    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -122,7 +122,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [],
@@ -148,7 +148,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
    },
    {
     "after": [],
@@ -161,7 +161,7 @@
       0.0
      ]
     },
-    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -231,7 +231,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [],
@@ -244,7 +244,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -358,7 +358,7 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twelve months for refurbished devices."
+    "text": "Warranty\n\nWarranty lasts twenty four months."
    },
    {
     "after": [],
@@ -371,7 +371,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [],
@@ -397,7 +397,7 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twenty four months."
+    "text": "Warranty\n\nWarranty lasts twelve months for refurbished devices."
    },
    {
     "after": [],
@@ -410,7 +410,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -451,7 +451,7 @@
    },
    {
     "after": [
-     "Refunds\n\nRefunds go back to the original payment method."
+     "Claims\n\nWarranty claims require a receipt."
     ],
     "before": [],
     "rank": 3,
@@ -462,7 +462,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Warranty\n\nWarranty lasts twenty four months."
    },
    {
     "after": [
@@ -482,10 +482,10 @@
     "text": "Claims\n\nWarranty claims require a receipt."
    },
    {
-    "after": [
+    "after": [],
+    "before": [
      "Claims\n\nWarranty claims require a receipt."
     ],
-    "before": [],
     "rank": 5,
     "score": 0.015384615,
     "sources": {
@@ -494,13 +494,13 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twenty four months."
+    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
    },
    {
-    "after": [],
-    "before": [
-     "Claims\n\nWarranty claims require a receipt."
+    "after": [
+     "Refunds\n\nRefunds go back to the original payment method."
     ],
+    "before": [],
     "rank": 6,
     "score": 0.015151515,
     "sources": {
@@ -509,7 +509,7 @@
       0.0
      ]
     },
-    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -553,10 +553,10 @@
     "text": "Warranty\n\nWarranty lasts twenty four months."
    },
    {
-    "after": [
-     "Refunds\n\nRefunds go back to the original payment method."
+    "after": [],
+    "before": [
+     "Returns\n\nReturns are accepted within thirty days with a receipt."
     ],
-    "before": [],
     "rank": 3,
     "score": 0.015873016,
     "sources": {
@@ -565,7 +565,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [
@@ -587,7 +587,7 @@
    {
     "after": [],
     "before": [
-     "Returns\n\nReturns are accepted within thirty days with a receipt."
+     "Claims\n\nWarranty claims require a receipt."
     ],
     "rank": 5,
     "score": 0.015384615,
@@ -597,13 +597,13 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
    },
    {
-    "after": [],
-    "before": [
-     "Claims\n\nWarranty claims require a receipt."
+    "after": [
+     "Refunds\n\nRefunds go back to the original payment method."
     ],
+    "before": [],
     "rank": 6,
     "score": 0.015151515,
     "sources": {
@@ -612,7 +612,7 @@
       0.0
      ]
     },
-    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -696,10 +696,10 @@
     "text": "Shipping\n\nParcels ship within three days and arrive by courier."
    },
    {
-    "after": [
-     "Refunds\n\nRefunds go back to the original payment method."
+    "after": [],
+    "before": [
+     "Returns\n\nReturns are accepted within thirty days with a receipt."
     ],
-    "before": [],
     "rank": 5,
     "score": 0.015384615,
     "sources": {
@@ -708,13 +708,13 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
-    "after": [],
-    "before": [
-     "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "after": [
+     "Refunds\n\nRefunds go back to the original payment method."
     ],
+    "before": [],
     "rank": 6,
     "score": 0.015151515,
     "sources": {
@@ -723,7 +723,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -861,7 +861,9 @@
     "text": "Shipping\n\nParcels ship within three days and arrive by courier."
    },
    {
-    "after": [],
+    "after": [
+     "Claims\n\nWarranty claims require a receipt."
+    ],
     "before": [],
     "rank": 2,
     "score": 0.016129032,
@@ -871,13 +873,13 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twelve months for refurbished devices."
+    "text": "Warranty\n\nWarranty lasts twenty four months."
    },
    {
-    "after": [
-     "Refunds\n\nRefunds go back to the original payment method."
+    "after": [],
+    "before": [
+     "Returns\n\nReturns are accepted within thirty days with a receipt."
     ],
-    "before": [],
     "rank": 3,
     "score": 0.015873016,
     "sources": {
@@ -886,7 +888,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [
@@ -906,9 +908,7 @@
     "text": "Claims\n\nWarranty claims require a receipt."
    },
    {
-    "after": [
-     "Claims\n\nWarranty claims require a receipt."
-    ],
+    "after": [],
     "before": [],
     "rank": 5,
     "score": 0.015384615,
@@ -918,13 +918,13 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twenty four months."
+    "text": "Warranty\n\nWarranty lasts twelve months for refurbished devices."
    },
    {
-    "after": [],
-    "before": [
-     "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "after": [
+     "Refunds\n\nRefunds go back to the original payment method."
     ],
+    "before": [],
     "rank": 6,
     "score": 0.015151515,
     "sources": {
@@ -933,7 +933,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -964,7 +964,7 @@
     "score": 0.000949,
     "sources": {
      "dense": [
-      5,
+      3,
       0.0
      ]
     },
@@ -1003,7 +1003,7 @@
     "score": 0.000932,
     "sources": {
      "dense": [
-      3,
+      6,
       0.0
      ]
     },
@@ -1016,7 +1016,7 @@
     "score": 0.000923,
     "sources": {
      "dense": [
-      6,
+      5,
       0.0
      ]
     },
@@ -1081,7 +1081,7 @@
     "score": 0.000932,
     "sources": {
      "dense": [
-      3,
+      6,
       0.0
      ]
     },
@@ -1094,7 +1094,7 @@
     "score": 0.00093,
     "sources": {
      "dense": [
-      5,
+      3,
       0.0
      ]
     },
@@ -1107,7 +1107,7 @@
     "score": 0.000923,
     "sources": {
      "dense": [
-      6,
+      5,
       0.0
      ]
     },
@@ -1193,7 +1193,7 @@
     "score": 0.000932,
     "sources": {
      "dense": [
-      5,
+      6,
       0.0
      ]
     },
@@ -1206,7 +1206,7 @@
     "score": 0.00093,
     "sources": {
      "dense": [
-      6,
+      5,
       0.0
      ]
     },
@@ -1327,7 +1327,7 @@
     "score": 0.000949,
     "sources": {
      "dense": [
-      5,
+      2,
       0.0
      ]
     },
@@ -1353,7 +1353,7 @@
     "score": 0.000932,
     "sources": {
      "dense": [
-      2,
+      5,
       0.0
      ]
     },
@@ -1366,7 +1366,7 @@
     "score": 0.000932,
     "sources": {
      "dense": [
-      3,
+      6,
       0.0
      ]
     },
@@ -1379,7 +1379,7 @@
     "score": 0.00093,
     "sources": {
      "dense": [
-      6,
+      3,
       0.0
      ]
     },
@@ -1444,7 +1444,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Warranty\n\nWarranty lasts twenty four months."
    },
    {
     "after": [],
@@ -1470,7 +1470,7 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twenty four months."
+    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
    },
    {
     "after": [],
@@ -1483,7 +1483,7 @@
       0.0
      ]
     },
-    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -1535,7 +1535,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [],
@@ -1561,7 +1561,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
    },
    {
     "after": [],
@@ -1574,7 +1574,7 @@
       0.0
      ]
     },
-    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -1660,7 +1660,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [],
@@ -1673,7 +1673,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -1807,7 +1807,7 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twelve months for refurbished devices."
+    "text": "Warranty\n\nWarranty lasts twenty four months."
    },
    {
     "after": [],
@@ -1820,7 +1820,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [],
@@ -1846,7 +1846,7 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twenty four months."
+    "text": "Warranty\n\nWarranty lasts twelve months for refurbished devices."
    },
    {
     "after": [],
@@ -1859,7 +1859,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -2087,7 +2087,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Warranty\n\nWarranty lasts twenty four months."
    },
    {
     "after": [],
@@ -2113,7 +2113,7 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twenty four months."
+    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
    },
    {
     "after": [],
@@ -2126,7 +2126,7 @@
       0.0
      ]
     },
-    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -2178,7 +2178,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [],
@@ -2204,7 +2204,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
    },
    {
     "after": [],
@@ -2217,7 +2217,7 @@
       0.0
      ]
     },
-    "text": "Shipping\n\nParcels ship within three days and arrive by courier."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -2303,7 +2303,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [],
@@ -2316,7 +2316,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  },
@@ -2450,7 +2450,7 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twelve months for refurbished devices."
+    "text": "Warranty\n\nWarranty lasts twenty four months."
    },
    {
     "after": [],
@@ -2463,7 +2463,7 @@
       0.0
      ]
     },
-    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
+    "text": "Refunds\n\nRefunds go back to the original payment method."
    },
    {
     "after": [],
@@ -2489,7 +2489,7 @@
       0.0
      ]
     },
-    "text": "Warranty\n\nWarranty lasts twenty four months."
+    "text": "Warranty\n\nWarranty lasts twelve months for refurbished devices."
    },
    {
     "after": [],
@@ -2502,7 +2502,7 @@
       0.0
      ]
     },
-    "text": "Refunds\n\nRefunds go back to the original payment method."
+    "text": "Returns\n\nReturns are accepted within thirty days with a receipt."
    }
   ]
  }

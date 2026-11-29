@@ -22,6 +22,7 @@ from ragcentre.models.ir import IRError, normalise_ir
 from ragcentre.providers.base import invalid_response
 from ragcentre.queue.claims import is_current
 from ragcentre.stores.base import Record, delete_batched, upsert_batched
+from ragcentre.teams import corpus_team
 
 if TYPE_CHECKING:
     from ragcentre.context import AppContext
@@ -105,7 +106,8 @@ def execute_parse(ctx: AppContext, claim: Any) -> dict[str, Any]:
             provider=doc.get("filename"),
         )
     provider_id = route["provider_id"]
-    cache_key = parse_cache_key(route["provider_fp"], route["options"], doc["content_sha256"])
+    team_id = corpus_team(ctx.db, claim.corpus_id)
+    cache_key = parse_cache_key(team_id, route["provider_fp"], route["options"], doc["content_sha256"])
     row = ctx.db.one("SELECT blob_sha256 FROM parse_cache WHERE cache_key = ?", (cache_key,))
     if row is not None:
         stats: dict[str, Any] = {"duration_ms": round((time.perf_counter() - started) * 1000, 2), "cache_hit": True}
@@ -142,9 +144,9 @@ def execute_parse(ctx: AppContext, claim: Any) -> dict[str, Any]:
             return {"duration_ms": 0.0}
         blob = ctx.blobs.put_json_gz(ir.without_page_images())
         conn.execute(
-            "INSERT OR REPLACE INTO parse_cache (cache_key, blob_sha256, content_sha256, created_at) "
-            "VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
-            (cache_key, blob, doc["content_sha256"]),
+            "INSERT OR REPLACE INTO parse_cache (cache_key, team_id, blob_sha256, content_sha256, created_at) "
+            "VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+            (cache_key, team_id, blob, doc["content_sha256"]),
         )
     return {
         "duration_ms": round((time.perf_counter() - started) * 1000, 2),
@@ -160,7 +162,8 @@ def _parse_blob(ctx: AppContext, parse_fp: str, document_id: str) -> Any:
     route = _parse_route(parse_node, str(doc["mime_type"]))
     if route is None:
         raise ExecutionError(ErrorCode.UNSUPPORTED_MEDIA_TYPE.value, f"No parse route matches {doc['mime_type']}.")
-    cache_key = parse_cache_key(route["provider_fp"], route["options"], doc["content_sha256"])
+    team_id = corpus_team(ctx.db, doc["corpus_id"])
+    cache_key = parse_cache_key(team_id, route["provider_fp"], route["options"], doc["content_sha256"])
     row = ctx.db.one("SELECT blob_sha256 FROM parse_cache WHERE cache_key = ?", (cache_key,))
     if row is None:
         raise ExecutionError("parse_missing", "The document has not been parsed yet.")

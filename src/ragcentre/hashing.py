@@ -73,16 +73,42 @@ def provider_fp(kind: str, type_: str, fields: Mapping[str, Any]) -> str:
     return fp({"kind": kind, "type": type_, "fields": dict(fields)})
 
 
-def node_fp(type_: str, impl_version: int, config: Mapping[str, Any], inputs: Sequence[str]) -> str:
-    return fp({"type": type_, "impl_version": impl_version, "config": dict(config), "inputs": list(inputs)})
+class MissingTeam(ValueError):
+    """A fingerprint or cache key was asked for without a team. There is no shared namespace to fall back on."""
+
+
+def require_team(team_id: object) -> str:
+    """The team id, or :class:`MissingTeam`. Every cache table and fingerprint takes its team through here."""
+    if not isinstance(team_id, str) or not team_id:
+        raise MissingTeam(f"a team id is required to derive this key, got {team_id!r}")
+    return team_id
+
+
+def team_fp(team_id: str, kind: str, payload: Mapping[str, Any]) -> str:
+    """Fingerprint ``payload`` inside one team's namespace.
+
+    The only place a team enters a node fingerprint or a cache key. Two teams that submit identical
+    payloads get different results, so work, cached answers and stored provider routes are never
+    shared across teams, and one team cannot learn whether another has processed the same bytes
+    (section 2.4 of the multi-team design). A missing team raises instead of using a global namespace.
+    """
+    return fp({"team": require_team(team_id), "kind": kind, "payload": dict(payload)})
+
+
+def node_fp(team_id: str, type_: str, impl_version: int, config: Mapping[str, Any], inputs: Sequence[str]) -> str:
+    return team_fp(
+        team_id,
+        "node",
+        {"type": type_, "impl_version": impl_version, "config": dict(config), "inputs": list(inputs)},
+    )
 
 
 def pipeline_fp(node_fps: Sequence[str], retrieval: Mapping[str, Any]) -> str:
     return fp({"nodes": sorted(node_fps), "retrieval": dict(retrieval)})
 
 
-def parse_cache_key(parser_fp: str, options: Mapping[str, Any], content_sha256: str) -> str:
-    return fp({"parser": parser_fp, "options": dict(options), "content": content_sha256})
+def parse_cache_key(team_id: str, parser_fp: str, options: Mapping[str, Any], content_sha256: str) -> str:
+    return team_fp(team_id, "parse", {"parser": parser_fp, "options": dict(options), "content": content_sha256})
 
 
 def collection_name(corpus_id: str, index_node_fp: str) -> str:

@@ -112,7 +112,8 @@ CREATE INDEX node_runs_claim ON node_runs (status, run_after);
 CREATE INDEX node_runs_node ON node_runs (corpus_id, node_fp, status);
 
 CREATE TABLE parse_cache (
-  cache_key TEXT PRIMARY KEY,
+  cache_key TEXT PRIMARY KEY,             -- derived from the team (hashing.parse_cache_key), never shared across teams
+  team_id TEXT NOT NULL REFERENCES teams(id),
   blob_sha256 TEXT NOT NULL,
   created_at TEXT NOT NULL
 );

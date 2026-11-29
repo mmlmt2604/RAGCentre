@@ -49,8 +49,8 @@ def test_provider_fp_ignores_nothing_it_is_given() -> None:
 
 
 def test_node_fp_depends_on_inputs_order() -> None:
-    a = hashing.node_fp("chunk", 1, {"x": 1}, ["a", "b"])
-    b = hashing.node_fp("chunk", 1, {"x": 1}, ["b", "a"])
+    a = hashing.node_fp("team-a", "chunk", 1, {"x": 1}, ["a", "b"])
+    b = hashing.node_fp("team-a", "chunk", 1, {"x": 1}, ["b", "a"])
     assert a != b
 
 

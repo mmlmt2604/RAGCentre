@@ -4,7 +4,7 @@ ALTER TABLE chunks ADD COLUMN doc_revision INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE index_records ADD COLUMN doc_revision INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE parse_cache ADD COLUMN content_sha256 TEXT;
 
-CREATE INDEX parse_cache_content ON parse_cache(content_sha256);
+CREATE INDEX parse_cache_content ON parse_cache(team_id, content_sha256);
 CREATE INDEX documents_content ON documents(content_sha256);
 
 UPDATE chunks AS c SET doc_revision = (

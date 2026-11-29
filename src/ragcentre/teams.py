@@ -8,7 +8,7 @@ from typing import Any, Final
 
 from ragcentre.api.capabilities import highest_role
 from ragcentre.db.connection import Database
-from ragcentre.errors import Conflict, ValidationFailed
+from ragcentre.errors import Conflict, NotFound, ValidationFailed
 from ragcentre.hashing import new_id
 from ragcentre.timeutil import now_iso
 
@@ -68,6 +68,14 @@ def ensure_team(conn: sqlite3.Connection, name: str) -> dict[str, Any]:
 def create_team(db: Database, name: str, slug: str | None = None) -> dict[str, Any]:
     with db.write() as conn:
         return insert_team(conn, name, slug)
+
+
+def corpus_team(db: Database, corpus_id: str) -> str:
+    """The team that owns a corpus. Every fingerprint and cache key for the corpus's work derives from it."""
+    team_id = db.scalar("SELECT team_id FROM corpora WHERE id = ?", (corpus_id,))
+    if team_id is None:
+        raise NotFound(f"Corpus {corpus_id} was not found.")
+    return str(team_id)
 
 
 def find_team(db: Database, ref: str) -> dict[str, Any] | None:
