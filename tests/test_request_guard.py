@@ -20,7 +20,14 @@ from teams_support import first_team
 PASSWORD = "correct-horse-battery-staple"
 
 # Routes reachable without credentials: health, and the auth endpoints that let a browser in.
-PUBLIC_ROUTES = {"/v1/health", "/v1/auth/config", "/v1/auth/whoami", "/v1/auth/setup", "/v1/auth/login"}
+PUBLIC_ROUTES = {
+    "/v1/health",
+    "/v1/auth/config",
+    "/v1/auth/whoami",
+    "/v1/auth/setup",
+    "/v1/auth/login",
+    "/v1/auth/setup-link/{token}",
+}
 
 
 def _secured(path: Path, **settings: Any) -> tuple[AppContext, dict[str, str]]:
