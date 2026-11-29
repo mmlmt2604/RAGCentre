@@ -41,6 +41,9 @@ class Action(StrEnum):
     AUTH_PASSWORD_CHANGE = "auth.password_change"
     KEY_CREATE = "key.create"
     KEY_REVOKE = "key.revoke"
+    PROVIDER_PUBLISH = "provider.publish"
+    PROVIDER_ENABLE = "provider.enable"
+    PROVIDER_DISABLE = "provider.disable"
     PROVIDER_CREATE = "provider.create"
     PROVIDER_UPDATE = "provider.update"
     PROVIDER_DELETE = "provider.delete"
@@ -137,6 +140,9 @@ REGISTRY: Final[dict[Action, ActionSpec]] = {
     Action.MEMBERSHIP_REMOVE: ActionSpec(_T.USER),
     Action.KEY_CREATE: ActionSpec(_T.KEY),
     Action.KEY_REVOKE: ActionSpec(_T.KEY),
+    Action.PROVIDER_PUBLISH: ActionSpec(_T.PROVIDER),
+    Action.PROVIDER_ENABLE: ActionSpec(_T.PROVIDER),
+    Action.PROVIDER_DISABLE: ActionSpec(_T.PROVIDER),
     Action.PROVIDER_CREATE: ActionSpec(_T.PROVIDER),
     Action.PROVIDER_UPDATE: ActionSpec(_T.PROVIDER),
     Action.PROVIDER_DELETE: ActionSpec(_T.PROVIDER),

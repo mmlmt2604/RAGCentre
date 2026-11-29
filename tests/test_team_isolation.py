@@ -7,7 +7,7 @@ fails a test instead of agreeing with itself.
 Rules:
 - A resource in another team, or one that does not exist, is a 404 that differs only in the echoed id.
 - A viewer reads, queries and downloads; an editor also writes; an owner also manages keys.
-- Providers are platform-owned in this release, so only a platform administrator manages them.
+- Owners manage team providers; only platform administrators publish shared providers.
 - Platform routes (teams, maintenance, OCR discovery) are for platform administrators.
 - A key is tied to one team and never manages providers or keys.
 - A denied call changes no row in any table.
@@ -143,7 +143,7 @@ def make_scene(w: World, slug: str, *, run: bool = True) -> Scene:
     key = w.ctx.accounts.create_key(
         f"k-{tag}", "read", team_id=w.teams[slug]["id"], created_by_user_id=w.users[f"{slug}_owner"]
     )
-    provider = w.ctx.db.scalar("SELECT id FROM providers WHERE name = 'hash'")
+    provider = w.ctx.providers.create(uniq("managed"), "embedder", "builtin_hash", {}, team_id=w.teams[slug]["id"]).id
     assert node_run is not None and chunk is not None
     return Scene(
         slug,
@@ -299,30 +299,39 @@ CASES: tuple[Case, ...] = (
     Case("GET", "/v1/keys", VIEWER, _none, kind="collection"),
     Case("POST", "/v1/keys", VIEWER, lambda s: {"json": {"name": uniq("key"), "scope": "read"}}, kind="collection"),
     Case("DELETE", "/v1/keys/{key_id}", OWNER, _none),
-    # providers belong to the platform until teams own them
-    Case("GET", "/v1/providers", ADMIN, _none, kind="provider"),
+    # team providers
+    Case("GET", "/v1/providers", VIEWER, _none, kind="collection"),
     Case(
         "POST",
         "/v1/providers",
-        ADMIN,
+        OWNER,
         lambda s: {"json": {"name": uniq("hash"), "kind": "embedder", "type": "builtin_hash", "config": {}}},
-        kind="provider",
+        kind="collection",
     ),
-    Case("GET", "/v1/providers/{provider_id}", ADMIN, _none, kind="provider"),
-    Case("PATCH", "/v1/providers/{provider_id}", ADMIN, lambda s: {"json": {"config": {}}}, kind="provider"),
-    Case("DELETE", "/v1/providers/{provider_id}", ADMIN, _none, kind="provider", ok=(204, 409)),
-    Case("POST", "/v1/providers/{provider_id}/test", ADMIN, _none, kind="provider"),
-    Case("POST", "/v1/providers/{provider_id}/ocr-check", ADMIN, _none, kind="provider", ok=(200, 409, 422)),
+    Case("GET", "/v1/providers/{provider_id}", VIEWER, _none),
+    Case("PATCH", "/v1/providers/{provider_id}", OWNER, lambda s: {"json": {"config": {}}}),
+    Case("DELETE", "/v1/providers/{provider_id}", OWNER, _none, ok=(204, 409)),
+    Case("POST", "/v1/providers/{provider_id}/test", OWNER, _none),
+    Case("POST", "/v1/providers/{provider_id}/ocr-check", ADMIN, _none, kind="platform", ok=(200, 409, 422)),
     Case(
         "PUT",
         "/v1/providers/{provider_id}/secrets/{key}",
-        ADMIN,
+        OWNER,
         lambda s: {"json": {"env": "X"}},
-        kind="provider",
         ok=(200, 422),
     ),
-    Case("DELETE", "/v1/providers/{provider_id}/secrets/{key}", ADMIN, _none, kind="provider", ok=(200, 422)),
+    Case("DELETE", "/v1/providers/{provider_id}/secrets/{key}", OWNER, _none, ok=(200, 422)),
     # the platform
+    Case("GET", "/v1/shared-providers", ADMIN, _none, kind="platform"),
+    Case(
+        "POST",
+        "/v1/shared-providers",
+        ADMIN,
+        lambda s: {"json": {"name": uniq("published"), "kind": "embedder", "type": "builtin_hash"}},
+        kind="platform",
+    ),
+    Case("PUT", "/v1/providers/{provider_id}/teams/{team_id}", ADMIN, _none, kind="platform", ok=(422,)),
+    Case("DELETE", "/v1/providers/{provider_id}/teams/{team_id}", ADMIN, _none, kind="platform", ok=(422,)),
     Case("POST", "/v1/admin/gc", ADMIN, _none, kind="platform"),
     Case("POST", "/v1/admin/cache/clear", ADMIN, lambda s: {"json": {"transforms": True}}, kind="platform"),
     Case("GET", "/v1/teams", VIEWER, _none, kind="team-list"),
@@ -583,7 +592,9 @@ def test_second_ids_must_be_in_the_same_team(world: World, scenes: dict[str, Sce
 
 
 def test_a_pipeline_cannot_name_a_provider_another_team_owns(world: World, scenes: dict[str, Scene]) -> None:
-    world.ctx.providers.create("b-only-hash", "embedder", "builtin_hash", {"dimensions": 64})
+    world.ctx.providers.create(
+        "b-only-hash", "embedder", "builtin_hash", {"dimensions": 64}, team_id=world.teams["b"]["id"]
+    )
     world.ctx.db.execute("UPDATE providers SET team_id = ? WHERE name = 'b-only-hash'", (world.teams["b"]["id"],))
     config = _pipeline()
     config["name"] = uniq("uses-b")
@@ -613,10 +624,19 @@ def test_listings_show_only_the_callers_team(world: World, scenes: dict[str, Sce
     a, b = scenes["a"].ids, scenes["b"].ids
     in_a, in_b = _corpora_with_runs(world, "a"), _corpora_with_runs(world, "b")
     assert a["corpus_id"] in in_a and b["corpus_id"] in in_b and not in_a & in_b
-    runs = {
-        who: {r["corpus_id"] for r in world.call(who, "GET", "/v1/node-runs", params={"limit": 500}).json()["items"]}
-        for who in ("a_owner", "b_owner", "a_viewer", "key_a_full", "admin")
-    }
+
+    def all_runs(who: str) -> set[str]:
+        corpora: set[str] = set()
+        cursor = None
+        while True:
+            params = {"limit": 500, **({"cursor": cursor} if cursor else {})}
+            page = world.call(who, "GET", "/v1/node-runs", params=params).json()
+            corpora.update(r["corpus_id"] for r in page["items"])
+            cursor = page["next_cursor"]
+            if cursor is None:
+                return corpora
+
+    runs = {who: all_runs(who) for who in ("a_owner", "b_owner", "a_viewer", "key_a_full", "admin")}
     assert runs["a_owner"] == runs["a_viewer"] == runs["key_a_full"] == in_a
     assert runs["b_owner"] == in_b
     assert runs["admin"] == in_a | in_b

@@ -320,29 +320,34 @@ def require_key(ctx: AppContext, principal: Principal, key_id: str) -> str:
 
 
 def require_provider(ctx: AppContext, principal: Principal, provider_id: str, *, message: str | None = None) -> None:
-    """Providers are all platform-owned until teams own providers, so a team owner may read the built-in one
-    and nothing else; administrators may do anything. Another provider is ``NotFound`` to a team owner.
-    A provider that does belong to a team follows that team's rules."""
-    from ragcentre.providers.manager import BUILTIN_PROVIDERS
-
+    """Authorize by owner, or by a shared provider's enabled teams. GET never exposes its config."""
     message = message or f"Provider {provider_id} was not found."
-    row = ctx.db.one("SELECT team_id, name, kind, type FROM providers WHERE id = ?", (provider_id,))
+    row = ctx.providers.find(provider_id)
     if row is None:
         raise NotFound(message)
-    if row["team_id"] is not None:
-        _require(ctx, principal, row["team_id"], message)
+    if row.team_id is not None:
+        _require(ctx, principal, row.team_id, message)
         return
     if principal.platform_admin or _is_open(ctx, principal):
         return
     route = _route(principal)
-    capability = Capability.PROVIDERS_MANAGE
-    if not teams_with(ctx, principal, capability):
-        raise forbidden(None, capability, principal, route.action if route else None)
-    if BUILTIN_PROVIDERS.get(row["name"]) != (row["kind"], row["type"]):
+    readable = route is not None and route.method == "GET"
+    allowed = teams_with(ctx, principal, Capability.CORPUS_READ) or []
+    enabled = (
+        allowed
+        if row.builtin
+        else [
+            team
+            for team in allowed
+            if ctx.db.scalar("SELECT 1 FROM provider_team_access WHERE provider_id = ? AND team_id = ?", (row.id, team))
+        ]
+    )
+    if not enabled:
         _deny(principal, None)
         raise NotFound(message)
-    if route is None or route.method != "GET":
-        raise Forbidden("Built-in providers are managed by platform administrators.")
+    if not readable:
+        _deny(principal, enabled[0])
+        raise forbidden(None, Capability.SHARED_PROVIDERS_MANAGE, principal)
 
 
 def _summary(team: dict[str, Any]) -> dict[str, str]:

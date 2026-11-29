@@ -122,20 +122,20 @@ def test_each_audited_action_writes_one_row_with_the_actor_and_team(audit_world:
     key_id = w.ctx.db.scalar("SELECT actor_id FROM audit_events WHERE actor_kind = 'key' ORDER BY id DESC")
     assert key_id == w.ctx.db.scalar("SELECT id FROM api_keys WHERE name = 'a-full'")
 
-    # providers belong to the platform, so these rows have no team
+    # team provider changes are audited in the owning team
     provider = step("provider.create", "admin", "POST", "/v1/providers", team="a",
                     json={"name": "emb", "kind": "embedder", "type": "openai_compatible",
                           "config": {"base_url": "https://example.test/v1", "model": "m"}},
-                    row_team=None, target=("provider", NEW), status=(201,)).json()  # fmt: skip
+                    row_team=a, target=("provider", NEW), status=(201,)).json()  # fmt: skip
     pid = provider["id"]
     step("provider.update", "admin", "PATCH", f"/v1/providers/{pid}",
-         json={"config": {"base_url": "https://example.test/v2", "model": "m"}}, row_team=None,
+         json={"config": {"base_url": "https://example.test/v2", "model": "m"}}, row_team=a,
          target=("provider", pid))  # fmt: skip
     step("provider.secret_set", "admin", "PUT", f"/v1/providers/{pid}/secrets/api_key",
-         json={"value": PROVIDER_SECRET}, row_team=None, target=("provider", pid))  # fmt: skip
-    step("provider.secret_delete", "admin", "DELETE", f"/v1/providers/{pid}/secrets/api_key", row_team=None,
+         json={"value": PROVIDER_SECRET}, row_team=a, target=("provider", pid))  # fmt: skip
+    step("provider.secret_delete", "admin", "DELETE", f"/v1/providers/{pid}/secrets/api_key", row_team=a,
          target=("provider", pid))  # fmt: skip
-    step("provider.delete", "admin", "DELETE", f"/v1/providers/{pid}", row_team=None, target=("provider", pid))
+    step("provider.delete", "admin", "DELETE", f"/v1/providers/{pid}", row_team=a, target=("provider", pid))
 
     # teams
     before = mark(w)

@@ -90,9 +90,29 @@ class Provider(ResponseModel):
     fingerprint: str
     secrets: dict[str, SecretState]
     builtin: bool
+    team_id: str | None = None
+    shared: bool = False
     used_by_pipelines: int
     created_at: str
     updated_at: str
+
+
+class SharedProvider(ResponseModel):
+    id: str
+    name: str
+    kind: ProviderKind
+    type: str
+    model: str | None
+    shared: Literal[True] = True
+    dimensions: int | None
+    capabilities: dict[str, Any] | None
+    options_schema: dict[str, Any] | None
+
+
+class TeamProviderTestResult(ResponseModel):
+    ok: bool
+    outcome: Literal["unreachable", "rejected_credentials", "other"]
+    message: str
 
 
 class ProviderCreate(RequestModel):
