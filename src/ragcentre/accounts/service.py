@@ -599,6 +599,13 @@ class Accounts:
             params += (creator_id,)
         return [dict(r) for r in self.ctx.db.all(self._KEY_INFO + f" WHERE {where} ORDER BY k.rowid", params)]
 
+    def list_keys_of_user(self, user_id: str) -> list[dict[str, Any]]:
+        """Every key the user created, in any team: the keys that disabling them revokes."""
+        return [
+            dict(r)
+            for r in self.ctx.db.all(self._KEY_INFO + " WHERE k.created_by_user_id = ? ORDER BY k.rowid", (user_id,))
+        ]
+
     _KEY_INFO = (
         "SELECT k.id, k.name, k.scope, k.team_id, t.name AS team_name, t.slug AS team_slug, "
         "k.created_by_user_id, u.username AS creator_username, k.expires_at, k.created_at, k.last_used_at "

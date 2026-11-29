@@ -135,22 +135,28 @@ def list_providers(
     )
 
 
-@router.get("/shared-providers", response_model=api.Page[api.Provider])
+def _published_out(ctx: AppContext, row: ProviderRow, usage: dict[str, int] | None = None) -> api.PublishedProvider:
+    return api.PublishedProvider(
+        **provider_out(ctx, row, usage).model_dump(), enabled_team_ids=ctx.providers.enabled_teams(row.id)
+    )
+
+
+@router.get("/shared-providers", response_model=api.Page[api.PublishedProvider])
 def list_shared_providers(
     params: PageParams = Depends(page_params), ctx: AppContext = Depends(get_ctx)
-) -> api.Page[api.Provider]:
+) -> api.Page[api.PublishedProvider]:
     part, nxt = params.page([p for p in ctx.providers.list() if p.shared])
     usage = ctx.providers.usage_counts()
-    return api.Page[api.Provider](items=[provider_out(ctx, p, usage) for p in part], next_cursor=nxt)
+    return api.Page[api.PublishedProvider](items=[_published_out(ctx, p, usage) for p in part], next_cursor=nxt)
 
 
-@router.post("/shared-providers", response_model=api.Provider, status_code=201)
+@router.post("/shared-providers", response_model=api.PublishedProvider, status_code=201)
 def publish_provider(
     body: api.ProviderCreate, ctx: AppContext = Depends(get_ctx), principal: Principal = Depends(get_principal)
-) -> api.Provider:
+) -> api.PublishedProvider:
     row = ctx.providers.create(body.name, body.kind, body.type, body.config, shared=True)
     _audit(ctx, principal, Action.PROVIDER_PUBLISH, row.id)
-    return provider_out(ctx, row)
+    return _published_out(ctx, row)
 
 
 @router.put("/providers/{provider_id}/teams/{team_id}", status_code=204)

@@ -356,6 +356,7 @@ CASES: tuple[Case, ...] = (
     Case("POST", "/v1/users", ADMIN, lambda s: {"json": {"username": uniq("newbie")}}, kind="platform"),
     Case("GET", "/v1/users/{user_id}", ADMIN, _none, kind="platform"),
     Case("PATCH", "/v1/users/{user_id}", ADMIN, lambda s: {"json": {"display_name": "Renamed"}}, kind="platform"),
+    Case("GET", "/v1/users/{user_id}/keys", ADMIN, _none, kind="platform"),
     Case("POST", "/v1/users/{user_id}/setup-link", ADMIN, _none, kind="platform"),
     Case("GET", "/v1/ocr-services", ADMIN, _none, kind="platform"),
     Case("POST", "/v1/ocr-services/scan", ADMIN, _none, kind="platform"),

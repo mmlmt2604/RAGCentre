@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from teams_support import World
+
 PASSWORD = "correct-horse-battery-staple"
 
 
@@ -108,3 +110,21 @@ def test_full_key_can_manage_resources(client: TestClient) -> None:
     # A key never manages providers, whatever its scope.
     assert client.get("/v1/providers", headers=headers).status_code == 403
     assert client.post("/v1/corpora", json={"name": "c"}, headers=headers).status_code == 201
+
+
+def test_a_users_keys_across_teams_are_listed_for_administrators_only(audit_world: World) -> None:
+    w = audit_world
+    owner_id = w.users["a_and_b"]
+    for slug in ("a", "b"):
+        made = w.call("a_and_b", "POST", "/v1/keys", team=slug, json={"name": f"{slug}-service", "scope": "read"})
+        assert made.status_code == 201, made.text
+    listed = w.call("admin", "GET", f"/v1/users/{owner_id}/keys")
+    assert listed.status_code == 200, listed.text
+    items = listed.json()["items"]
+    assert sorted(k["team_slug"] for k in items) == ["a", "b"]
+    assert {k["creator_username"] for k in items} == {"a_and_b"}
+    assert all("key" not in k and "token_hash" not in k for k in items)
+    assert w.call("a_owner", "GET", f"/v1/users/{owner_id}/keys").status_code == 403
+    assert w.call("admin", "GET", "/v1/users/absent/keys").status_code == 404
+    w.call("admin", "PATCH", f"/v1/users/{owner_id}", json={"status": "disabled"})
+    assert w.call("admin", "GET", f"/v1/users/{owner_id}/keys").json()["items"] == []

@@ -173,6 +173,7 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("POST", "/v1/users", _ADMIN, _USERS, _body("team_id")),
     _r("GET", "/v1/users/{user_id}", _ADMIN, _USERS, _path("user_id")),
     _r("PATCH", "/v1/users/{user_id}", _ADMIN, _USERS, _path("user_id")),
+    _r("GET", "/v1/users/{user_id}/keys", _ADMIN, _USERS, _path("user_id")),
     _r("POST", "/v1/users/{user_id}/setup-link", _ADMIN, _USERS, _path("user_id"), _body("team_id")),
     _r("GET", "/v1/audit", _ADMIN, _SYSTEM),
     _r("GET", "/v1/ocr-services", _ADMIN, _SYSTEM),

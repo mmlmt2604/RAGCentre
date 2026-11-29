@@ -119,3 +119,28 @@ def test_team_checks_hide_upstream_details_and_equate_refusal_with_timeout(audit
         }
         responses.append(result)
     assert responses[-1] == responses[-2]
+
+
+def test_publisher_list_names_the_teams_a_provider_is_enabled_for(audit_world: World) -> None:
+    w = audit_world
+    published = w.call(
+        "admin",
+        "POST",
+        "/v1/shared-providers",
+        json={"name": "matrix-hash", "kind": "embedder", "type": "builtin_hash", "config": {"dimensions": 32}},
+    )
+    assert published.status_code == 201, published.text
+    assert published.json()["enabled_team_ids"] == []
+    provider_id = published.json()["id"]
+    team_a, team_b = w.teams["a"]["id"], w.teams["b"]["id"]
+    for team in (team_b, team_a):
+        assert w.call("admin", "PUT", f"/v1/providers/{provider_id}/teams/{team}").status_code == 204
+
+    def listed() -> dict[str, object]:
+        items = w.call("admin", "GET", "/v1/shared-providers").json()["items"]
+        return next(p for p in items if p["id"] == provider_id)
+
+    assert sorted(listed()["enabled_team_ids"]) == sorted([team_a, team_b])  # type: ignore[call-overload]
+    assert w.call("admin", "DELETE", f"/v1/providers/{provider_id}/teams/{team_b}").status_code == 204
+    assert listed()["enabled_team_ids"] == [team_a]
+    assert w.call("a_owner", "GET", "/v1/shared-providers").status_code == 403

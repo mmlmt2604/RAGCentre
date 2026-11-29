@@ -101,6 +101,12 @@ class Provider(ResponseModel):
     updated_at: str
 
 
+class PublishedProvider(Provider):
+    """A shared provider as its publisher sees it: the full record and the teams it is enabled for."""
+
+    enabled_team_ids: list[str]
+
+
 class SharedProvider(ResponseModel):
     id: str
     name: str

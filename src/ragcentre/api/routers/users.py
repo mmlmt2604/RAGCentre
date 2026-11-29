@@ -95,6 +95,15 @@ def get_user(user_id: str, ctx: AppContext = Depends(get_ctx)) -> api.User:
     return _out(_one(ctx, user_id))
 
 
+@router.get("/users/{user_id}/keys", response_model=api.Page[api.ApiKey])
+def get_user_keys(user_id: str, ctx: AppContext = Depends(get_ctx)) -> api.Page[api.ApiKey]:
+    """The keys this user created, in every team. Disabling the user revokes all of them."""
+    _one(ctx, user_id)
+    return api.Page[api.ApiKey](
+        items=[api.ApiKey(**k) for k in ctx.accounts.list_keys_of_user(user_id)], next_cursor=None
+    )
+
+
 @router.patch("/users/{user_id}", response_model=api.User)
 def patch_user(
     user_id: str,

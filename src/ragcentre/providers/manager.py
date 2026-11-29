@@ -234,6 +234,12 @@ class ProviderManager:
                 (provider_id, team_id),
             )
 
+    def enabled_teams(self, provider_id: str) -> list[str]:
+        rows = self.db.all(
+            "SELECT team_id FROM provider_team_access WHERE provider_id = ? ORDER BY team_id", (provider_id,)
+        )
+        return [r["team_id"] for r in rows]
+
     def revoke(self, provider_id: str, team_id: str) -> None:
         self.get(provider_id)
         self.db.execute(

@@ -82,6 +82,7 @@ FULL_ONLY = {
     ("POST", "/v1/users"),
     ("GET", "/v1/users/{user_id}"),
     ("PATCH", "/v1/users/{user_id}"),
+    ("GET", "/v1/users/{user_id}/keys"),
     ("POST", "/v1/users/{user_id}/setup-link"),
     ("GET", "/v1/teams/{team_id}/members"),
     ("GET", "/v1/teams/{team_id}/member-candidates"),
