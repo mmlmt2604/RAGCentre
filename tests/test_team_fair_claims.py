@@ -260,3 +260,19 @@ def test_claiming_stamps_the_team_and_only_on_a_claim(ctx: AppContext) -> None:
     assert claim_run(ctx, "w") is None  # nothing due: no row for B, and A's stamp is unchanged
     assert ctx.db.scalar("SELECT COUNT(*) FROM team_claim_state") == 1
     assert b not in {r["team_id"] for r in ctx.db.all("SELECT team_id FROM team_claim_state")}
+
+
+def test_claiming_reads_the_teams_runs_through_the_corpus_index(ctx: AppContext) -> None:
+    """The claim queries search by corpus (and so by team): cost follows the team's open runs, not the whole queue."""
+    from ragcentre.queue import claims
+
+    team = str(ctx.db.scalar("SELECT id FROM teams LIMIT 1"))
+    params = {"worker": "w", "lease": "x", "now": now_iso(), "team": team}
+    for sql in (claims._CANDIDATE_TEAMS, claims._CLAIM_FOR_TEAM):
+        used = {k: v for k, v in params.items() if f":{k}" in sql}
+        plan = [r["detail"] for r in ctx.db.all("EXPLAIN QUERY PLAN " + sql, used)]
+        assert any("node_runs_corpus_claim" in line for line in plan), plan
+        assert not any(line.startswith("SCAN") and "node_runs" in line for line in plan), plan
+    # The one place a claim looks at runs of every team is the running count, and it reads only running rows.
+    plan = [r["detail"] for r in ctx.db.all("EXPLAIN QUERY PLAN " + claims._RUNNING_BY_TEAM, {"now": now_iso()})]
+    assert any("node_runs_claim (status=?)" in line for line in plan), plan

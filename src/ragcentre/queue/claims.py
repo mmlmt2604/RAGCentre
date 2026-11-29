@@ -79,14 +79,16 @@ GROUP BY c.team_id
 
 # Phase two: the team's best claimable run. A run is claimable when it is pending and due, or running with an
 # expired lease, and every upstream run for the same document has succeeded at the same document revision.
-# The ``status IN`` term lets ``node_runs_corpus_claim`` find the team's open runs without touching finished ones.
+# The team's corpora are joined to ``node_runs_corpus_claim`` (forced, because the planner would otherwise walk the
+# open runs of every team through ``node_runs_claim``), so the cost follows the team's open runs, not the queue.
 _CLAIM_FOR_TEAM = """
 UPDATE node_runs
 SET status = 'running', attempt = attempt + 1, worker_id = :worker,
     lease_expires_at = :lease, started_at = :now
 WHERE id = (
-  SELECT r.id FROM node_runs r
-  WHERE r.corpus_id IN (SELECT c.id FROM corpora c WHERE c.team_id = :team)
+  SELECT r.id FROM corpora c
+  JOIN node_runs r INDEXED BY node_runs_corpus_claim ON r.corpus_id = c.id
+  WHERE c.team_id = :team
     AND r.status IN ('pending', 'running')
     AND ((r.status = 'pending' AND r.run_after <= :now)
       OR (r.status = 'running' AND r.lease_expires_at < :now))
