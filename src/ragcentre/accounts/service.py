@@ -33,7 +33,7 @@ from ragcentre.errors import (
     ValidationFailed,
 )
 from ragcentre.hashing import new_id, sha256_text
-from ragcentre.teams import ROLES, clean_name, ensure_team, find_team, revoke_keys_of_user, slugify
+from ragcentre.teams import ROLES, clean_name, end_access, ensure_team, find_team, slugify
 from ragcentre.timeutil import after, iso, now_iso, parse_iso
 
 if TYPE_CHECKING:
@@ -153,6 +153,36 @@ class Accounts:
             "is_platform_admin": bool(row["is_platform_admin"]),
             "auth_version": row["auth_version"],
         }
+
+    def local_login_off(self) -> bool:
+        """Passwords are switched off for everyone but local platform administrators. The setting only counts while
+        an administrator who signs in through the identity provider and a local one both exist, so switching it off
+        cannot leave nobody able to get in."""
+        if self.ctx.settings.local_login_enabled:
+            return False
+        provider_admin = (
+            "SELECT 1 FROM users u WHERE u.status = 'active' AND u.is_platform_admin = 1 "
+            "AND EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id)"
+        )
+        local_admin = (
+            "SELECT 1 FROM users u WHERE u.status = 'active' AND u.is_platform_admin = 1 "
+            "AND EXISTS (SELECT 1 FROM local_credentials c WHERE c.user_id = u.id) "
+            "AND NOT EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id)"
+        )
+        return self.ctx.db.scalar(provider_admin) is not None and self.ctx.db.scalar(local_admin) is not None
+
+    def may_use_password(self, user_id: str) -> bool:
+        """A password sign-in is allowed: always while passwords are on, else only for a local platform administrator."""
+        if not self.local_login_off():
+            return True
+        return (
+            self.ctx.db.scalar(
+                "SELECT 1 FROM users u WHERE u.id = ? AND u.is_platform_admin = 1 "
+                "AND NOT EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id)",
+                (user_id,),
+            )
+            is not None
+        )
 
     def change_password(self, user_id: str, current_password: str, new_password: str) -> None:
         cred = self.ctx.db.one(
@@ -439,13 +469,8 @@ class Accounts:
                     ).fetchone()[0]
                     if user["is_platform_admin"] and others == 0:
                         raise Conflict("The last active platform administrator cannot be disabled.")
-                    conn.execute(
-                        "UPDATE users SET status = 'disabled', auth_version = auth_version + 1, updated_at = ? "
-                        "WHERE id = ?",
-                        (now, user_id),
-                    )
-                    conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
-                    revoked = revoke_keys_of_user(conn, user_id)
+                    conn.execute("UPDATE users SET status = 'disabled' WHERE id = ?", (user_id,))
+                    revoked = end_access(conn, user_id, sessions=True)
                 else:
                     conn.execute("UPDATE users SET status = 'active', updated_at = ? WHERE id = ?", (now, user_id))
                     revoked = []
@@ -459,8 +484,11 @@ class Accounts:
 
     # ---- sessions ------------------------------------------------------------------------------
 
-    def create_session(self, user_id: str, *, expected_auth_version: int) -> tuple[str, str]:
-        """Issue a session only while the verified credential version is still current and active."""
+    def create_session(
+        self, user_id: str, *, expected_auth_version: int, absolute_seconds: int | None = None
+    ) -> tuple[str, str]:
+        """Issue a session only while the verified credential version is still current and active. It ends after
+        ``absolute_seconds`` when given, else after the local session limit."""
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
         settings = self.ctx.settings
@@ -489,7 +517,7 @@ class Accounts:
                     csrf,
                     now,
                     now,
-                    after(settings.session_absolute_seconds, start),
+                    after(settings.session_absolute_seconds if absolute_seconds is None else absolute_seconds, start),
                 ),
             )
         return token, csrf

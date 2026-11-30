@@ -887,6 +887,7 @@ class TeamPatch(RequestModel):
     status: Literal["active", "archived"] | None = None
     external_group: str | None = None
     external_default_role: TeamRole | None = None
+    external_allow_owner: bool | None = None
 
 
 class Team(ResponseModel):
@@ -992,6 +993,10 @@ class AuthConfig(ResponseModel):
     login_available: bool
     # Setup is offered in the browser only on a loopback bind, or when the operator opts in.
     setup_allowed: bool
+    # Sign-in through the organisation's identity provider is set up, and passwords are accepted from everyone.
+    # When passwords are off, only a local platform administrator's still works.
+    sso_enabled: bool = False
+    local_login_enabled: bool = True
 
 
 RoleCap = Literal["viewer", "editor", "owner", "platform_admin"]

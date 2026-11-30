@@ -331,6 +331,14 @@ def test_patch_changes_only_the_fields_sent(client: TestClient) -> None:
     assert cleared.json()["external_group"] is None and cleared.json()["external_default_role"] is None
 
 
+def test_a_platform_admin_can_allow_an_idp_group_to_grant_owner(client: TestClient) -> None:
+    team = _team(client, "Alpha", "alpha")
+    url = f"/v1/teams/{team['id']}"
+    assert client.patch(url, json={"external_allow_owner": True}).json()["external_allow_owner"] is True
+    assert client.patch(url, json={"name": "Alpha Two"}).json()["external_allow_owner"] is True
+    assert client.patch(url, json={"external_allow_owner": False}).json()["external_allow_owner"] is False
+
+
 def test_patch_rejects_bad_values_and_unknown_teams(client: TestClient) -> None:
     team = _team(client, "Alpha", "alpha")
     other = _team(client, "Beta", "beta")
@@ -339,7 +347,7 @@ def test_patch_rejects_bad_values_and_unknown_teams(client: TestClient) -> None:
     assert client.patch(url, json={"status": "deleted"}).status_code == 422
     assert client.patch(url, json={"external_default_role": "root"}).status_code == 422
     assert client.patch(url, json={"name": None}).status_code == 422
-    assert client.patch(url, json={"external_allow_owner": True}).status_code == 422
+    assert client.patch(url, json={"external_allow_owner": "maybe"}).status_code == 422
     assert client.patch("/v1/teams/nope", json={"name": "x"}).status_code == 404
     assert client.get(url).json()["slug"] == "alpha"
 

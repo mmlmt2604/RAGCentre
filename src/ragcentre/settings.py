@@ -82,6 +82,21 @@ class Settings:
     # its own cap. ``None`` is no cap, so a deployment with one team uses every worker as before; claims still
     # rotate between teams, oldest claim first.
     team_ingest_concurrency: int | None = None
+    # Single sign-on through an OpenID Connect provider. It is on when ``oidc_issuer``, ``oidc_client_id`` and
+    # ``oidc_redirect_uri`` (the exact URL of this server's /v1/auth/oidc/callback, as registered at the provider)
+    # are all set. A person in ``oidc_admin_group`` is a platform administrator for as long as the provider says
+    # so; without that setting no group makes anyone one. A provider session lasts ``oidc_session_seconds`` from
+    # sign-in, whatever the activity. ``local_login_enabled`` false refuses passwords except for local platform
+    # administrators, and only takes effect while an administrator who signs in through the provider also exists.
+    oidc_issuer: str | None = None
+    oidc_client_id: str | None = None
+    oidc_client_secret: str | None = None
+    oidc_redirect_uri: str | None = None
+    oidc_scopes: str = "openid profile email groups"
+    oidc_groups_claim: str = "groups"
+    oidc_admin_group: str | None = None
+    oidc_session_seconds: int = 8 * 3600
+    local_login_enabled: bool = True
 
     def __post_init__(self) -> None:
         for entry in self.trusted_proxies:
@@ -89,6 +104,22 @@ class Settings:
                 ipaddress.ip_network(entry, strict=False)
             except ValueError:
                 raise ValueError(f"RAGCENTRE_TRUSTED_PROXIES: {entry!r} is not an IP address or network") from None
+        required = {
+            "RAGCENTRE_OIDC_ISSUER": self.oidc_issuer,
+            "RAGCENTRE_OIDC_CLIENT_ID": self.oidc_client_id,
+            "RAGCENTRE_OIDC_REDIRECT_URI": self.oidc_redirect_uri,
+        }
+        if any(required.values()):
+            missing = [name for name, value in required.items() if not value]
+            if missing:
+                raise ValueError(f"Single sign-on needs {', '.join(missing)} as well.")
+            for name in ("RAGCENTRE_OIDC_ISSUER", "RAGCENTRE_OIDC_REDIRECT_URI"):
+                if not (required[name] or "").startswith(("https://", "http://")):
+                    raise ValueError(f"{name} must be an http or https URL.")
+
+    @property
+    def oidc_enabled(self) -> bool:
+        return bool(self.oidc_issuer and self.oidc_client_id and self.oidc_redirect_uri)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -126,6 +157,16 @@ class Settings:
                 if _opt(e, "RAGCENTRE_TEAM_INGEST_CONCURRENCY")
                 else None
             ),
+            oidc_issuer=_opt(e, "RAGCENTRE_OIDC_ISSUER"),
+            oidc_client_id=_opt(e, "RAGCENTRE_OIDC_CLIENT_ID"),
+            oidc_client_secret=_opt(e, "RAGCENTRE_OIDC_CLIENT_SECRET"),
+            oidc_redirect_uri=_opt(e, "RAGCENTRE_OIDC_REDIRECT_URI"),
+            oidc_scopes=e.get("RAGCENTRE_OIDC_SCOPES") or "openid profile email groups",
+            oidc_groups_claim=e.get("RAGCENTRE_OIDC_GROUPS_CLAIM") or "groups",
+            oidc_admin_group=_opt(e, "RAGCENTRE_OIDC_ADMIN_GROUP"),
+            oidc_session_seconds=_positive(e, "RAGCENTRE_OIDC_SESSION_SECONDS", 8 * 3600),
+            local_login_enabled=e.get("RAGCENTRE_LOCAL_LOGIN", "true").strip().lower()
+            not in ("0", "false", "no", "off"),
             max_upload_mb=_int(e, "RAGCENTRE_MAX_UPLOAD_MB", 200),
             max_attempts=_int(e, "RAGCENTRE_MAX_ATTEMPTS", 5),
             discovery_urls=e.get("RAGCENTRE_DISCOVERY_URLS") or "auto",

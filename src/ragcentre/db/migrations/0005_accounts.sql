@@ -14,6 +14,18 @@ CREATE TABLE users (
   updated_at TEXT NOT NULL
 );
 
+-- A person who signs in through the organisation's identity provider is known by the pair (issuer, subject),
+-- never by email or username: those can be changed or reused at the provider. The first sign-in creates the user
+-- and this row together; later ones find the user here.
+CREATE TABLE user_identities (
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (issuer, subject)
+);
+CREATE INDEX user_identities_user ON user_identities (user_id);
+
 CREATE TABLE local_credentials (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   password_hash TEXT NOT NULL,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Collection
 from typing import Any, Final, Literal
 
 from ragcentre.api.capabilities import highest_role
@@ -110,6 +111,10 @@ def update_team(db: Database, team_id: str, changes: dict[str, Any]) -> dict[str
         if role is not None and role not in ROLES:
             raise ValidationFailed("A team's default role is 'viewer', 'editor' or 'owner'.")
         values["external_default_role"] = role
+    if "external_allow_owner" in changes:
+        if not isinstance(changes["external_allow_owner"], bool):
+            raise ValidationFailed("Whether the group may grant owner is true or false.")
+        values["external_allow_owner"] = int(changes["external_allow_owner"])
     with db.write() as conn:
         if conn.execute("SELECT 1 FROM teams WHERE id = ?", (team_id,)).fetchone() is None:
             return None
@@ -181,6 +186,66 @@ def revoke_keys_of_user(conn: sqlite3.Connection, user_id: str, team_id: str | N
     return revoked
 
 
+def end_access(
+    conn: sqlite3.Connection, user_id: str, team_id: str | None = None, *, sessions: bool = False
+) -> list[dict[str, Any]]:
+    """Take away what a user's credentials carry, in the caller's transaction: the keys they created (in one team
+    when given) and, with ``sessions``, every browser session. Disabling a user and the identity provider removing
+    a grant both end access here, so the two cannot drift apart. Returns the keys revoked."""
+    if sessions:
+        conn.execute(
+            "UPDATE users SET auth_version = auth_version + 1, updated_at = ? WHERE id = ?", (now_iso(), user_id)
+        )
+        conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+    return revoke_keys_of_user(conn, user_id, team_id)
+
+
+def sync_idp_memberships(conn: sqlite3.Connection, user_id: str, groups: Collection[str]) -> list[tuple[str, str]]:
+    """Make a user's ``idp`` memberships match the groups the identity provider reported, in the caller's
+    transaction. A team maps one group to one role; a mapping to ``owner`` gives ``editor`` unless a platform
+    administrator allowed owners for that team. Rows of any other source are never read or written. A platform
+    administrator holds no memberships, so they get none. Returns ``("set" | "remove", team_id)`` for each change."""
+    wanted: dict[str, str] = {}
+    admin = conn.execute("SELECT is_platform_admin FROM users WHERE id = ?", (user_id,)).fetchone()
+    if groups and not (admin is not None and admin["is_platform_admin"]):
+        marks = ",".join("?" for _ in groups)
+        for team in conn.execute(
+            "SELECT id, external_default_role AS role, external_allow_owner AS allow_owner FROM teams "
+            f"WHERE external_default_role IS NOT NULL AND external_group IN ({marks})",
+            tuple(groups),
+        ):
+            role = team["role"]
+            wanted[team["id"]] = "editor" if role == "owner" and not team["allow_owner"] else role
+    existing = {
+        r["team_id"]: r["role"]
+        for r in conn.execute(
+            "SELECT team_id, role FROM team_memberships WHERE user_id = ? AND source = 'idp'", (user_id,)
+        )
+    }
+    changes: list[tuple[str, str]] = []
+    for team_id in existing.keys() - wanted.keys():
+        conn.execute(
+            "DELETE FROM team_memberships WHERE team_id = ? AND user_id = ? AND source = 'idp'", (team_id, user_id)
+        )
+        end_access(conn, user_id, team_id)
+        changes.append(("remove", team_id))
+    for team_id, role in wanted.items():
+        if team_id not in existing:
+            conn.execute(
+                "INSERT INTO team_memberships (team_id, user_id, role, source, created_at) VALUES (?, ?, ?, 'idp', ?)",
+                (team_id, user_id, role, now_iso()),
+            )
+        elif existing[team_id] != role:
+            conn.execute(
+                "UPDATE team_memberships SET role = ? WHERE team_id = ? AND user_id = ? AND source = 'idp'",
+                (role, team_id, user_id),
+            )
+        else:
+            continue
+        changes.append(("set", team_id))
+    return changes
+
+
 def set_member_role(db: Database, team_id: str, user_id: str, role: str) -> str:
     """Give a user a local role in a team: ``added``, ``changed`` or ``unchanged``. Demoting the last owner is
     refused (``Conflict``), decided inside one ``BEGIN IMMEDIATE`` transaction."""
@@ -228,7 +293,7 @@ def remove_member(
         still = conn.execute(
             "SELECT 1 FROM team_memberships WHERE team_id = ? AND user_id = ?", (team_id, user_id)
         ).fetchone()
-        return [] if still is not None and source == "local" else revoke_keys_of_user(conn, user_id, team_id)
+        return [] if still is not None and source == "local" else end_access(conn, user_id, team_id)
 
 
 def list_members(db: Database, team_id: str) -> list[dict[str, Any]]:
