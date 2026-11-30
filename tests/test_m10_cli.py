@@ -12,8 +12,10 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 import uvicorn
+import yaml
 from typer.testing import CliRunner
 
 from ragcentre.api.app import create_app
@@ -23,6 +25,7 @@ from ragcentre.settings import Settings
 from ragcentre.teams import create_team
 from ragcentre.testing.fakes import LLM_URL, FakeServices
 
+PASSWORD = "correct-horse-battery-staple"
 ROOT = Path(__file__).resolve().parent.parent
 QUICKSTART = ROOT / "examples" / "quickstart.md"
 
@@ -83,23 +86,57 @@ def quickstart_commands() -> list[str]:
     return [line for line in lines if line.startswith("uv run ragcentre ")]
 
 
-def test_quickstart_verbatim(server: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every `uv run ragcentre ...` line of the quickstart, in order (the server is the fixture's)."""
+def create_quickstart_providers(server: str, team: str, files: list[str]) -> None:
+    assert len(files) == 2, files
+    with httpx.Client(base_url=f"{server}/v1") as http:
+        login = http.post("/auth/login", json={"username": "tester", "password": PASSWORD})
+        assert login.status_code == 200, login.text
+        headers = {"X-RAGCentre-CSRF": login.json()["csrf"], "X-RAGCentre-Team-ID": team}
+        for name in files:
+            body = yaml.safe_load((ROOT / name).read_text(encoding="utf-8"))
+            created = http.post("/providers", json=body, headers=headers)
+            assert created.status_code == 201, created.text
+        listed = {p["name"] for p in http.get("/providers", headers=headers).json()["items"]}
+        assert {"hash-256", "local-sqlite"} <= listed
+
+
+def test_quickstart_verbatim(server: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Every `uv run ragcentre ...` line of the quickstart, in order (the server is the fixture's). The two
+    steps the command line cannot do with a key (creating the providers) are made over the API as the web UI
+    does, from the provider files the quickstart names."""
     monkeypatch.chdir(ROOT)  # the quickstart's paths are relative to the repository root
+    monkeypatch.setenv("RAGCENTRE_DATA_DIR", str(tmp_path / "data"))
+    text = QUICKSTART.read_text(encoding="utf-8")
     commands = quickstart_commands()
     assert commands[0] == "uv run ragcentre serve"
+    key_line = re.search(r"\$\((uv run ragcentre account create-key [^|)]*)", text)
+    team = re.search(r"^export RAGCENTRE_TEAM=(\S+)$", text, flags=re.M)
+    assert key_line and team
     outputs: dict[str, str] = {}
-    for line in commands[1:]:
-        argv = shlex.split(line)[3:]
+
+    def argv_of(line: str) -> list[str]:
         expanded: list[str] = []
-        for arg in argv:  # what the shell does with docs/customer/*.md
+        for arg in shlex.split(line)[3:]:  # what the shell does with docs/customer/*.md
             expanded += sorted(glob.glob(arg)) if "*" in arg else [arg]
-        outputs[line] = ok(server, *expanded)
+        return expanded
+
+    for line in commands[1:]:
+        if line.startswith("uv run ragcentre account init"):
+            code, output = run(server, *argv_of(line), input="tester\n\n" + f"{PASSWORD}\n{PASSWORD}\n")
+            assert code == 0, output
+            created_key = ok(server, *argv_of(key_line.group(1).replace("YOUR_USERNAME", "tester")))
+            monkeypatch.setenv("RAGCENTRE_API_KEY", created_key.strip().splitlines()[-1])
+            monkeypatch.setenv("RAGCENTRE_TEAM", team.group(1))
+            step_two = text.split("## 2.")[1].split("## 3.")[0]
+            create_quickstart_providers(
+                server, team.group(1), re.findall(r"`(examples/providers/[\w.-]+\.yaml)`", step_two)
+            )
+            continue
+        outputs[line] = ok(server, *argv_of(line))
 
     def out(prefix: str) -> str:
         return next(v for k, v in outputs.items() if k.startswith(f"uv run ragcentre {prefix}"))
 
-    assert "hash-256" in out("provider list") and "local-sqlite" in out("provider list")
     assert out("docs add kestrel examples/quickstart/docs/customer").count(": added") == 4
     structure_plan = out("pipeline create kestrel -f examples/pipelines/structure.yaml --dry-run")
     assert re.search(r"^parse\s+parse\s+\w+\s+reused \(shared with fixed\)\s+0$", structure_plan, flags=re.M)
