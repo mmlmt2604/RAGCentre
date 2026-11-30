@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add single sign-on through an OpenID Connect provider (authorization code flow with PKCE, ID tokens checked with
+  `joserfc`). People are identified by issuer and subject, never linked by email or username. Provider groups
+  map to team roles as `idp` memberships at each sign-in and never change `local` ones; a group gives `owner`
+  only where a platform administrator set `external_allow_owner`; `RAGCENTRE_OIDC_ADMIN_GROUP` makes platform
+  administrators. A token without a groups claim leaves access as it was and records `auth.groups_unavailable`.
+  Single sign-on sessions last 8 hours. `RAGCENTRE_LOCAL_LOGIN=false` limits passwords to local platform
+  administrators once a provider administrator exists. Adds the `user_identities` table to the initial migration;
+  recreate data directories from older builds.
+
 - Add per-team quotas and fair scheduling. Workers claim runs one team at a time, the team that was served
   least recently first, so a team with a large backlog no longer delays another team's work. Platform
   administrators can cap a team's concurrent runs or pause its ingestion (`PUT /v1/teams/{id}/limits`,

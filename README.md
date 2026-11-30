@@ -210,6 +210,12 @@ Run `ragcentre COMMAND --help` for details.
 | `RAGCENTRE_SETUP_LINK_HOURS` | `72` | How long a setup link works |
 | `RAGCENTRE_TRUSTED_PROXIES` | unset | Comma-separated IPs or networks of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed |
 | `RAGCENTRE_COOKIE_SECURE` | unset | Set the session cookie `Secure` even over plain HTTP (it is always `Secure` on HTTPS) |
+| `RAGCENTRE_OIDC_ISSUER` / `RAGCENTRE_OIDC_CLIENT_ID` / `RAGCENTRE_OIDC_REDIRECT_URI` | unset | Turn on single sign-on: the identity provider's issuer URL, this server's client id there, and the exact URL of `/v1/auth/oidc/callback` as registered with the provider. All three or none |
+| `RAGCENTRE_OIDC_CLIENT_SECRET` | unset | The client secret, when the provider issues one (sign-in uses PKCE either way) |
+| `RAGCENTRE_OIDC_SCOPES` / `RAGCENTRE_OIDC_GROUPS_CLAIM` | `openid profile email groups` / `groups` | What to ask for and which ID token claim lists a person's groups |
+| `RAGCENTRE_OIDC_ADMIN_GROUP` | unset | People in this group are platform administrators for as long as the provider says so. With none set, no group makes anyone one |
+| `RAGCENTRE_OIDC_SESSION_SECONDS` | `28800` | A single sign-on session ends this long after sign-in, however active (8 hours) |
+| `RAGCENTRE_LOCAL_LOGIN` | `true` | `false` refuses passwords except for local platform administrators; it only takes effect while an administrator who signs in through the provider and a local administrator both exist |
 
 The audit log records who did what in a team (sign-ins, key, provider, corpus, document, pipeline and team
 changes, manual retries and evaluation runs, and calls that authorization refused), never a password, key,
@@ -261,6 +267,39 @@ Repeated failed sign-ins slow down: after a few misses for one name from one add
 each further attempt from that client waits 1 to 5 seconds. Nobody is locked out, and the right password from
 another address is not delayed by someone else's guesses. Behind a reverse proxy list its address in
 `RAGCENTRE_TRUSTED_PROXIES`, or every visitor shares the proxy's address.
+
+## Single sign-on
+
+An organisation can let people sign in through its OpenID Connect identity provider; local accounts keep working.
+Register this server as a client at the provider (authorization code flow, redirect URI
+`https://your-host/v1/auth/oidc/callback`), then set `RAGCENTRE_OIDC_ISSUER`, `RAGCENTRE_OIDC_CLIENT_ID` and
+`RAGCENTRE_OIDC_REDIRECT_URI`. The sign-in page then shows a single sign-on button. Requests to the provider's
+discovery, key and token endpoints follow the egress policy, so an internal provider has to be named in
+`RAGCENTRE_EGRESS_ALLOW`.
+
+- A person is the pair (issuer, subject). The first sign-in creates their user; nothing is ever linked by email or
+  username, so a provider account named like an existing local user is a different person.
+- Sign-in uses PKCE. `state`, `nonce` and the verifier are kept for ten minutes in this process and tied to the
+  browser that started the sign-in by a cookie, so a callback works once and only from that browser. Restarting
+  the server abandons sign-ins in progress. The ID token's signature, issuer, audience, expiry and nonce are checked.
+- A team maps one provider group to a role (`external_group`, `external_default_role`, set on the admin Teams page
+  or `PATCH /v1/teams/{id}`). At each sign-in the person's `idp` memberships are made to match their groups;
+  memberships added by hand (`local`) are never touched, and when both exist the higher role applies. A group
+  mapped to `owner` gives `editor` unless a platform administrator turned on `external_allow_owner` for that
+  team. Losing a group revokes the keys the person made in that team.
+- With `RAGCENTRE_OIDC_ADMIN_GROUP` set, members of that group are platform administrators, and stop being
+  one at the next sign-in after they leave it; their sessions end at once. Administrators hold no memberships.
+- If the provider's token carries no groups claim at all (some providers omit it for people in many groups),
+  sign-in succeeds, access stays as it was, and the audit log records `auth.groups_unavailable`.
+- A single sign-on session lasts 8 hours from sign-in, whatever the activity. Without SCIM a person removed at the
+  provider keeps access for up to 8 hours unless an administrator disables their user, which ends their sessions
+  and revokes their keys at once. A disabled user cannot sign in.
+- Setting `RAGCENTRE_LOCAL_LOGIN=false` refuses passwords for everyone except local platform administrators
+  (the break-glass accounts made with `ragcentre account init` or `create-user --platform-admin`). It only takes
+  effect while at least one active administrator who signs in through the provider and one local administrator exist.
+
+The sign-in page tells a person only that single sign-on did not work; the reason is in the server log as
+`single sign-on failed` with a fixed `reason` code.
 
 ## Providers in a team
 
