@@ -38,6 +38,7 @@ class Action(StrEnum):
     AUTH_LOGIN = "auth.login"
     AUTH_LOGIN_FAILED = "auth.login_failed"
     AUTH_LOGOUT = "auth.logout"
+    AUTH_GROUPS_UNAVAILABLE = "auth.groups_unavailable"
     AUTH_PASSWORD_CHANGE = "auth.password_change"
     KEY_CREATE = "key.create"
     KEY_REVOKE = "key.revoke"
@@ -129,6 +130,8 @@ REGISTRY: Final[dict[Action, ActionSpec]] = {
         _T.USER, frozenset({Outcome.INVALID_CREDENTIALS}), Outcome.INVALID_CREDENTIALS, capped=True
     ),
     Action.AUTH_LOGOUT: ActionSpec(),
+    # A provider sign-in that carried no groups claim: access was left as it was.
+    Action.AUTH_GROUPS_UNAVAILABLE: ActionSpec(_T.USER),
     Action.AUTH_PASSWORD_CHANGE: ActionSpec(_T.USER),
     Action.USER_CREATE: ActionSpec(_T.USER),
     Action.USER_UPDATE: ActionSpec(_T.USER),

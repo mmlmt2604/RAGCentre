@@ -114,6 +114,8 @@ ROUTES: Final[tuple[RoutePolicy, ...]] = (
     _r("GET", "/v1/auth/whoami", _PUBLIC, None),
     _r("POST", "/v1/auth/setup", _PUBLIC, None),
     _r("POST", "/v1/auth/login", _PUBLIC, None),
+    _r("GET", "/v1/auth/oidc/start", _PUBLIC, None),
+    _r("GET", "/v1/auth/oidc/callback", _PUBLIC, None),
     _r("GET", "/v1/auth/setup-link/{token}", _PUBLIC, None),
     _r("POST", "/v1/auth/setup-link/{token}", _PUBLIC, None),
     # OpenAPI documents need a credential but never a read-scoped one.

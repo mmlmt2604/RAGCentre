@@ -26,6 +26,8 @@ PUBLIC_ROUTES = {
     "/v1/auth/whoami",
     "/v1/auth/setup",
     "/v1/auth/login",
+    "/v1/auth/oidc/start",
+    "/v1/auth/oidc/callback",
     "/v1/auth/setup-link/{token}",
 }
 

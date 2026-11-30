@@ -23,7 +23,14 @@ def _setup(client: TestClient, username: str = "alice", password: str = PASSWORD
 
 def test_config_before_account(client: TestClient) -> None:
     data = client.get("/v1/auth/config").json()
-    assert data == {"auth_required": False, "setup_required": True, "login_available": False, "setup_allowed": True}
+    assert data == {
+        "auth_required": False,
+        "setup_required": True,
+        "login_available": False,
+        "setup_allowed": True,
+        "sso_enabled": False,
+        "local_login_enabled": True,
+    }
 
 
 def test_anonymous_access_without_an_account(client: TestClient) -> None:

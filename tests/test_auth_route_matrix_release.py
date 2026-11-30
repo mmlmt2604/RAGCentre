@@ -24,6 +24,8 @@ PUBLIC = {
     ("GET", "/v1/auth/whoami"),
     ("POST", "/v1/auth/setup"),
     ("POST", "/v1/auth/login"),
+    ("GET", "/v1/auth/oidc/start"),
+    ("GET", "/v1/auth/oidc/callback"),
     ("GET", "/v1/auth/setup-link/{token}"),
     ("POST", "/v1/auth/setup-link/{token}"),
 }

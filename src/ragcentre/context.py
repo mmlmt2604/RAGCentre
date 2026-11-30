@@ -23,6 +23,7 @@ from ragcentre.providers.egress import checked_http_client
 from ragcentre.settings import Settings
 
 if TYPE_CHECKING:
+    from ragcentre.accounts.oidc import OidcClient
     from ragcentre.accounts.service import Accounts
     from ragcentre.accounts.throttle import LoginThrottle
     from ragcentre.audit import AuditLog
@@ -164,6 +165,13 @@ class AppContext:
         from ragcentre.accounts.service import Accounts
 
         result: Accounts = self._service("accounts", lambda: Accounts(self))
+        return result
+
+    @property
+    def oidc(self) -> OidcClient:
+        from ragcentre.accounts.oidc import OidcClient
+
+        result: OidcClient = self._service("oidc", lambda: OidcClient(self))
         return result
 
     @property

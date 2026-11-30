@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 import threading
 from collections.abc import Mapping
 from typing import Any, cast
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import RedirectResponse
 
 from ragcentre import audit
 from ragcentre.accounts import SESSION_COOKIE, normalize_username
+from ragcentre.accounts.oidc import BINDING_COOKIE, PENDING_SECONDS, SsoFailed, sign_in
 from ragcentre.api import authz
 from ragcentre.api.capabilities import Capability
 from ragcentre.api.deps import get_ctx, get_principal, require_session
@@ -22,6 +25,8 @@ from ragcentre.models import api
 from ragcentre.teams import memberships_of
 
 router = APIRouter(tags=["auth"])
+log = logging.getLogger("ragcentre.oidc")
+SSO_COOKIE_PATH = "/v1/auth/oidc"
 
 
 _verify_sem = threading.BoundedSemaphore(4)
@@ -59,15 +64,21 @@ def _setup_allowed(ctx: AppContext) -> bool:
         return host.lower() == "localhost"
 
 
-def _set_session_cookie(ctx: AppContext, response: Response, request: Request, token: str) -> None:
+def _secure(ctx: AppContext, request: Request) -> bool:
+    return request.url.scheme == "https" or ctx.settings.cookie_secure
+
+
+def _set_session_cookie(
+    ctx: AppContext, response: Response, request: Request, token: str, *, max_age: int | None = None
+) -> None:
     response.set_cookie(
         SESSION_COOKIE,
         token,
         httponly=True,
         samesite="lax",
         path="/",
-        secure=request.url.scheme == "https" or ctx.settings.cookie_secure,
-        max_age=ctx.settings.session_absolute_seconds,
+        secure=_secure(ctx, request),
+        max_age=ctx.settings.session_absolute_seconds if max_age is None else max_age,
     )
 
 
@@ -79,6 +90,8 @@ def auth_config(ctx: AppContext = Depends(get_ctx)) -> api.AuthConfig:
         setup_required=not has,
         login_available=has,
         setup_allowed=_setup_allowed(ctx),
+        sso_enabled=ctx.settings.oidc_enabled,
+        local_login_enabled=not ctx.accounts.local_login_off(),
     )
 
 
@@ -133,7 +146,7 @@ def login(
     throttle.wait(username, address)  # a client that keeps failing waits; no one is ever locked out
     with _verify_sem:
         user = ctx.accounts.verify_login(body.username, body.password)
-    if user is None:
+    if user is None or not ctx.accounts.may_use_password(user["id"]):
         throttle.failed(username, address)
         _login_failed(ctx, body.username)
         raise InvalidCredentials("Wrong username or password.")
@@ -147,6 +160,80 @@ def login(
     audit.record(ctx, Actor.session(user["id"]), Action.AUTH_LOGIN)
     _set_session_cookie(ctx, response, request, token)
     return api.AuthSession(csrf=csrf, user=_me(ctx, user))
+
+
+SSO_REQUESTS_PER_MINUTE = 30
+SSO_FAILED_PATH = "/login?sso=failed"
+
+
+def _sso_guard(ctx: AppContext, request: Request) -> None:
+    if not ctx.settings.oidc_enabled:
+        raise NotFound("Single sign-on is not set up.")
+    address = request.client.host if request.client else "local"
+    if not ctx.rate_window.allow(("sso", address), SSO_REQUESTS_PER_MINUTE):
+        raise RateLimited("Too many attempts; try again in a minute.")
+
+
+def _sso_failed(ctx: AppContext, request: Request, reason: str) -> Response:
+    """Send the browser back to the sign-in page. What went wrong goes to the log only: the page says no more
+    than that sign-in did not work."""
+    log.info("single sign-on failed", extra={"reason": reason})
+    audit.record(ctx, Actor.anonymous(), Action.AUTH_LOGIN_FAILED, outcome=Outcome.INVALID_CREDENTIALS)
+    response = RedirectResponse(SSO_FAILED_PATH, status_code=302)
+    response.delete_cookie(BINDING_COOKIE, path=SSO_COOKIE_PATH, secure=_secure(ctx, request))
+    return response
+
+
+@router.get("/auth/oidc/start", include_in_schema=True, status_code=302, response_class=RedirectResponse)
+def oidc_start(request: Request, return_to: str | None = None, ctx: AppContext = Depends(get_ctx)) -> Response:
+    """Begin a sign-in at the identity provider. The browser is sent there with a short-lived cookie that only
+    this browser can bring back to the callback."""
+    _sso_guard(ctx, request)
+    try:
+        url, binding = ctx.oidc.begin(return_to)
+    except SsoFailed as failure:
+        return _sso_failed(ctx, request, failure.reason)
+    response = RedirectResponse(url, status_code=302)
+    response.set_cookie(
+        BINDING_COOKIE,
+        binding,
+        httponly=True,
+        samesite="lax",
+        path=SSO_COOKIE_PATH,
+        secure=_secure(ctx, request),
+        max_age=PENDING_SECONDS,
+    )
+    return response
+
+
+@router.get("/auth/oidc/callback", status_code=302, response_class=RedirectResponse)
+def oidc_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    ctx: AppContext = Depends(get_ctx),
+) -> Response:
+    """Finish a sign-in: check the state and the browser, exchange the code, validate the ID token, apply the
+    provider's groups and start an eight-hour session."""
+    _sso_guard(ctx, request)
+    if error or not code or not state:
+        return _sso_failed(ctx, request, "provider_error" if error else "missing_parameters")
+    try:
+        claims, destination = ctx.oidc.finish(code, state, request.cookies.get(BINDING_COOKIE))
+        user = sign_in(ctx, claims)
+        token, _ = ctx.accounts.create_session(
+            user["id"], expected_auth_version=user["auth_version"], absolute_seconds=ctx.settings.oidc_session_seconds
+        )
+    except SsoFailed as failure:
+        return _sso_failed(ctx, request, failure.reason)
+    except InvalidCredentials:
+        return _sso_failed(ctx, request, "disabled")
+    audit.record(ctx, Actor.session(user["id"]), Action.AUTH_LOGIN)
+    response = RedirectResponse(destination, status_code=302)
+    _set_session_cookie(ctx, response, request, token, max_age=ctx.settings.oidc_session_seconds)
+    response.delete_cookie(BINDING_COOKIE, path=SSO_COOKIE_PATH, secure=_secure(ctx, request))
+    return response
 
 
 SETUP_LINK_REQUESTS_PER_MINUTE = 20
