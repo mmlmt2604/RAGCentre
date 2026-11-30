@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearAccounts, DEV_ACCOUNT, signInAs } from "../../mocks/scenarios";
 import { renderApp } from "../../test/render";
 
@@ -48,5 +48,36 @@ describe("authentication", () => {
     await screen.findByRole("heading", { name: "Account" });
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("offers single sign-on only when an identity provider is set up", async () => {
+    renderApp("/login", "auth");
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(screen.queryByRole("button", { name: /single sign-on/i })).not.toBeInTheDocument();
+  });
+
+  describe("with an identity provider", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("sends the browser to the provider's start route, keeping the page it came for", async () => {
+      const assign = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign });
+      const user = userEvent.setup();
+      renderApp("/corpora?tab=1", "auth", (s) => {
+        s.sso = true;
+      });
+      await user.click(await screen.findByRole("button", { name: "Sign in with single sign-on" }));
+      expect(assign).toHaveBeenCalledWith(`/v1/auth/oidc/start?return_to=${encodeURIComponent("/corpora?tab=1")}`);
+      expect(screen.getByLabelText("Username")).toBeInTheDocument();
+    });
+
+    it("says only that sign-in did not work when the provider flow failed", async () => {
+      renderApp("/login?sso=failed", "auth", (s) => {
+        s.sso = true;
+      });
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Single sign-on did not work.");
+      expect(alert.textContent).not.toMatch(/state|nonce|token|issuer|audience|signature/i);
+    });
   });
 });

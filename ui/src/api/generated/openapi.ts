@@ -148,6 +148,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Oidc Callback
+         * @description Finish a sign-in: check the state and the browser, exchange the code, validate the ID token, apply the
+         *     provider's groups and start an eight-hour session.
+         */
+        get: operations["oidc_callback_v1_auth_oidc_callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Oidc Start
+         * @description Begin a sign-in at the identity provider. The browser is sent there with a short-lived cookie that only
+         *     this browser can bring back to the callback.
+         */
+        get: operations["oidc_start_v1_auth_oidc_start_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/password": {
         parameters: {
             query?: never;
@@ -1383,12 +1425,22 @@ export interface components {
         AuthConfig: {
             /** Auth Required */
             auth_required: boolean;
+            /**
+             * Local Login Enabled
+             * @default true
+             */
+            local_login_enabled: boolean;
             /** Login Available */
             login_available: boolean;
             /** Setup Allowed */
             setup_allowed: boolean;
             /** Setup Required */
             setup_required: boolean;
+            /**
+             * Sso Enabled
+             * @default false
+             */
+            sso_enabled: boolean;
         };
         /** AuthSession */
         AuthSession: {
@@ -3183,6 +3235,8 @@ export interface components {
          * @description A partial update: only the fields that are sent change. ``external_*`` accept null to clear.
          */
         TeamPatch: {
+            /** External Allow Owner */
+            external_allow_owner?: boolean | null;
             /** External Default Role */
             external_default_role?: ("viewer" | "editor" | "owner") | null;
             /** External Group */
@@ -3595,6 +3649,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    oidc_callback_v1_auth_oidc_callback_get: {
+        parameters: {
+            query?: {
+                code?: string | null;
+                state?: string | null;
+                error?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    oidc_start_v1_auth_oidc_start_get: {
+        parameters: {
+            query?: {
+                return_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

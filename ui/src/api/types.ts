@@ -319,6 +319,8 @@ export interface AuthConfig {
   setup_required: boolean;   // no account exists yet
   login_available: boolean;  // an account exists
   setup_allowed: boolean;    // loopback bind, or RAGCENTRE_ALLOW_REMOTE_SETUP
+  sso_enabled: boolean;      // an identity provider is set up
+  local_login_enabled: boolean; // passwords work for everyone; false: only local administrators
 }
 export type TeamRole = "viewer" | "editor" | "owner";
 export interface WhoAmI {
@@ -366,7 +368,7 @@ export interface AuditEvent {
 export interface TeamCreate { name: string; slug?: string | null }
 export interface TeamPatch {
   name?: string | null; slug?: string | null; status?: "active" | "archived" | null;
-  external_group?: string | null; external_default_role?: TeamRole | null;
+  external_group?: string | null; external_default_role?: TeamRole | null; external_allow_owner?: boolean | null;
 }
 export interface User {
   id: UUID; username: string; display_name: string; status: "active" | "disabled"; is_platform_admin: boolean;

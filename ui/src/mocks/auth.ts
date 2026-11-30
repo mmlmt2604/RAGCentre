@@ -19,6 +19,8 @@ export function authConfig(state: MockState) {
     setup_required: !has,
     login_available: has,
     setup_allowed: true, // the mock always simulates a loopback bind
+    sso_enabled: state.sso,
+    local_login_enabled: true,
   };
 }
 

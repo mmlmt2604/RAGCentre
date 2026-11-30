@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 import { ApiError } from "../../api/client";
 import { useAuthConfig, useLogin, useMe } from "../../api/hooks";
 import { Button } from "../../components/Button";
@@ -12,6 +12,7 @@ export function Login() {
   const config = useAuthConfig();
   const me = useMe();
   const login = useLogin();
+  const [params] = useSearchParams();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
 
@@ -29,6 +30,10 @@ export function Login() {
   };
 
   const error = login.error instanceof ApiError ? login.error : null;
+  const sso = config.data?.sso_enabled === true;
+  const ssoFailed = params.get("sso") === "failed";
+  const passwordForOthers = config.data?.local_login_enabled !== false;
+  const startSso = () => window.location.assign(`/v1/auth/oidc/start?return_to=${encodeURIComponent(from)}`);
 
   return (
     <form className="auth-form" onSubmit={submit} noValidate>
@@ -36,11 +41,22 @@ export function Login() {
         <h1>Sign in</h1>
         <p>Your session is a cookie in this browser. Automation uses a team's keys instead, under Team settings.</p>
       </header>
-      {ended && !error ? (
+      {ended && !error && !ssoFailed ? (
         <div className="form-notice" role="status">
           <strong>Your session ended.</strong> Sign in again to pick up where you left off.
         </div>
       ) : null}
+      {ssoFailed ? (
+        <div className="form-error" role="alert">
+          <strong>Single sign-on did not work.</strong> Try again, or ask an administrator if it keeps happening.
+        </div>
+      ) : null}
+      {sso ? (
+        <Button variant="primary" onClick={startSso}>
+          Sign in with single sign-on
+        </Button>
+      ) : null}
+      {sso ? <p className="auth-or">{passwordForOthers ? "or use a password" : "Passwords are for local administrators only."}</p> : null}
       <Field label="Username">
         {(a) => (
           <TextInput {...a} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus data-autofocus />

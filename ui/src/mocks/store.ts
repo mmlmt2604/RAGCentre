@@ -142,6 +142,8 @@ export interface MockState {
   failNetwork: boolean;
   /** Whether the server has RAGCENTRE_SECRET_KEY, so secrets can be stored encrypted. */
   secretStorage: boolean;
+  /** Whether an identity provider is set up, so the sign-in page offers single sign-on. */
+  sso: boolean;
   /** RAGCENTRE_MAX_UPLOAD_MB, in bytes. */
   maxUploadBytes: number;
   /** Simulated provider service conditions, by provider name: down (with the error) or a newer version. */
@@ -180,6 +182,7 @@ export function emptyState(): MockState {
     sessionProblem: null,
     failNetwork: false,
     secretStorage: true,
+    sso: false,
     maxUploadBytes: 200 * 1024 * 1024,
     serviceFaults: {},
     inContainer: true,

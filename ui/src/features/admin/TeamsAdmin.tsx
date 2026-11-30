@@ -5,7 +5,7 @@ import { useCreateTeam, usePatchTeam, useTeams } from "../../api/hooks";
 import type { Team, TeamRole } from "../../api/types";
 import { Button, IconButton } from "../../components/Button";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
-import { Field, Select, TextInput } from "../../components/Field";
+import { Checkbox, Field, Select, TextInput } from "../../components/Field";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { Badge } from "../../components/Status";
 import { nextStep } from "../../lib/errors";
@@ -30,11 +30,12 @@ function EditTeam({ team, onClose }: { team: Team; onClose: () => void }) {
   const [slug, setSlug] = useState(team.slug);
   const [group, setGroup] = useState(team.external_group ?? "");
   const [role, setRole] = useState<TeamRole | "">(team.external_default_role ?? "");
-  const roles: TeamRole[] = team.external_allow_owner ? ["viewer", "editor", "owner"] : ["viewer", "editor"];
+  const [allowOwner, setAllowOwner] = useState(team.external_allow_owner);
+  const roles: TeamRole[] = allowOwner ? ["viewer", "editor", "owner"] : ["viewer", "editor"];
 
   const save = () =>
     patch.mutate(
-      { id: team.id, name, slug, external_group: group.trim() || null, external_default_role: group.trim() ? role || "viewer" : null },
+      { id: team.id, name, slug, external_group: group.trim() || null, external_default_role: group.trim() ? role || "viewer" : null, external_allow_owner: allowOwner },
       { onSuccess: () => { toast({ tone: "ok", title: `Saved ${name}` }); onClose(); } },
     );
 
@@ -65,6 +66,15 @@ function EditTeam({ team, onClose }: { team: Team; onClose: () => void }) {
             </Select>
           )}
         </Field>
+        <Checkbox
+          checked={allowOwner}
+          disabled={!group.trim()}
+          onChange={(e) => {
+            setAllowOwner(e.target.checked);
+            if (!e.target.checked && role === "owner") setRole("editor");
+          }}
+          label="Let this group make people owners. Without it, a group mapped to owner gives editor."
+        />
       </div>
       {patch.error ? <Problem error={patch.error} /> : null}
     </Dialog>

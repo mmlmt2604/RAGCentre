@@ -75,6 +75,11 @@
   color: var(--text-2);
   max-width: 60ch;
 }
+.auth-or {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  margin: calc(var(--space-2) * -1) 0 0;
+}
 .auth-loading {
   display: flex;
   align-items: center;
