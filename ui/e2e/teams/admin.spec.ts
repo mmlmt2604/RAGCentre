@@ -225,13 +225,11 @@ test("a published shared embedder reaches an Alpha editor as a name only: no end
 
     const editor = await context.newPage();
     const bodies: string[] = [];
-    editor.on("response", async (res) => {
-      if (!res.url().includes("/v1/")) return;
-      try {
-        bodies.push(`${res.request().method()} ${new URL(res.url()).pathname}\n${await res.text()}`);
-      } catch {
-        /* a redirect or an aborted request has no body to record */
-      }
+    const reading: Promise<void>[] = [];
+    editor.on("response", (res) => {
+      if (!res.url().includes("/v1/") || !(res.headers()["content-type"] ?? "").includes("json")) return;
+      const label = `${res.request().method()} ${new URL(res.url()).pathname}`;
+      reading.push(res.text().then((text) => void bodies.push(`${label}\n${text}`), () => undefined));
     });
     await signIn(editor, "alpha-editor");
     await editor.goto("/providers");
@@ -255,6 +253,7 @@ test("a published shared embedder reaches an Alpha editor as a name only: no end
     await expect(picker).toHaveValue(name);
     await shot(editor, "p9b-18-editor-selects-shared-embedder");
 
+    await Promise.all(reading);
     const dom = await editor.content();
     for (const secret of [endpoint, "embed-shared.sentinel", secretEnv]) expect(dom).not.toContain(secret);
     const leaked = bodies.filter((b) => b.includes("embed-shared.sentinel") || b.includes(secretEnv));
