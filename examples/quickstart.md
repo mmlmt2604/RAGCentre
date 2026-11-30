@@ -1,6 +1,6 @@
 # Quickstart
 
-This walk-through needs nothing outside this repository: no model downloads, no API keys and no
+This walk-through needs nothing outside this repository: no model downloads, no third-party API keys and no
 other services. It uses the built-in text parser (`builtin_text`), the built-in hashing embedder
 (`builtin_hash`) and the default SQLite vector store (`sqlite_vec`). It builds two pipelines over
 a small set of documents from a fictional bike shop, queries them, and ends with an evaluation
@@ -13,7 +13,7 @@ else.
 You need [uv](https://docs.astral.sh/uv/) and a terminal open at the repository root. Commands
 are run with `uv run`, which uses the project's own environment.
 
-## 1. Start the server
+## 1. Start the server and create your account
 
 ```sh
 uv sync
@@ -23,16 +23,25 @@ uv run ragcentre serve
 The API listens on `http://127.0.0.1:8700` and keeps its data in `./data`. Leave it running and
 open a second terminal at the repository root for the remaining steps.
 
-## 2. Add an embedder and a vector store
-
-A parser named `builtin-text` already exists. Add the hashing embedder and the SQLite vector
-store:
+Every request needs an account, and the command line needs an API key that belongs to a team. Create
+both from the second terminal (it asks for a username, a password and a team name):
 
 ```sh
-uv run ragcentre provider add -f examples/providers/hash-embedder.yaml
-uv run ragcentre provider add -f examples/providers/local-vectors.yaml
-uv run ragcentre provider list
+uv run ragcentre account init --team-name kestrel
+export RAGCENTRE_API_KEY=$(uv run ragcentre account create-key --creator YOUR_USERNAME --team kestrel --scope full | tail -1)
+export RAGCENTRE_TEAM=kestrel
 ```
+
+`ragcentre whoami` shows the key's team and what it may do. The key expires in 90 days.
+
+## 2. Add an embedder and a vector store
+
+A parser named `builtin-text` already exists. API keys cannot read or change providers, so add the other
+two in the web UI: open `http://127.0.0.1:8700`, sign in, pick the `kestrel` team, and under **Providers**
+create the two providers described by `examples/providers/hash-embedder.yaml` (kind `embedder`, type
+`builtin_hash`, name `hash-256`, `dimensions: 256`) and `examples/providers/local-vectors.yaml` (kind
+`vector_store`, type `sqlite_vec`, name `local-sqlite`, no settings). The pipelines below refer to
+them by those names.
 
 ## 3. Create a corpus and upload documents
 

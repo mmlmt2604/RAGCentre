@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add the operator guide `docs/teams.md` (roles, team selection, single sign-on, sessions and deprovisioning,
+  shared providers and what they cost without deduplication, keys, egress, quotas, original files, the limits of
+  team-level access, audit) and bring the README and quickstart in line with accounts, teams and team keys. The
+  quickstart now creates an account and a team key first, and adds its two providers in the web UI, because
+  API keys cannot read or change providers. Compose passes through the team, sign-on, session and proxy
+  settings with the defaults the server already uses.
+
 - Add single sign-on through an OpenID Connect provider (authorization code flow with PKCE, ID tokens checked with
   `joserfc`). People are identified by issuer and subject, never linked by email or username. Provider groups
   map to team roles as `idp` memberships at each sign-in and never change `local` ones; a group gives `owner`
@@ -10,6 +17,14 @@
   Single sign-on sessions last 8 hours. `RAGCENTRE_LOCAL_LOGIN=false` limits passwords to local platform
   administrators once a provider administrator exists. Adds the `user_identities` table to the initial migration;
   recreate data directories from older builds.
+
+- Add the team web UI. A switcher chooses the active team (a resource page uses the resource's own team and says
+  so when it changes), the status bar shows your role, and write controls appear only for roles that have them.
+  New pages: Members and the join page for setup links (owners), Keys (members, with the team, scope, creator and
+  expiry shown), Audit (owners), and Admin with Teams (including the group mapping and owner allowance), Users
+  (create, disable, reissue links) and Shared providers (publish, enable per team). The account states
+  (no team yet, archived team, disabled user, expired session, removed from a team) have their own messages, and
+  cached data is dropped when the signed-in user or team changes.
 
 - Add per-team quotas and fair scheduling. Workers claim runs one team at a time, the team that was served
   least recently first, so a team with a large backlog no longer delays another team's work. Platform
@@ -29,6 +44,17 @@
   and teams use them once enabled. Teams keep the HTTP provider types, the built-in providers, `sqlite_vec` and
   local Chroma. `GET /v1/provider-types` reports each type's `transport`, and an unclassified type counts as native.
   The provider form and first-run store step offer teams only the types they can own.
+
+- Add team-owned providers and shared providers. Owners create and manage their team's providers and secrets;
+  a provider name only has to be unique within a team. Platform administrators publish shared providers
+  (`POST /v1/shared-providers`) and enable them per team (`PUT /v1/providers/{id}/teams/{team_id}`); a team that
+  has one uses it but is never sent its endpoint, configuration or secrets, and a team's connection test reports
+  only pass or fail and `unreachable`, `rejected_credentials` or `other`. Pipelines resolve providers through the
+  corpus's team, also when a platform administrator makes the request. Team-owned `sqlite_vec` and local Chroma
+  stores live under `<data dir>/stores/<team id>/<name>`, and a path supplied by the team is refused. The HTTP
+  transport now refuses loopback, private, carrier-grade NAT, link-local and metadata addresses unless
+  `RAGCENTRE_EGRESS_ALLOW` lists them, and a non-empty list restricts public destinations too. This changes the
+  initial database migration: recreate a data directory made by an earlier build.
 
 - Require a team, creator and expiry for every API key. Expiry defaults to 90 days and cannot exceed 365 days.
   Viewers can mint read keys. Editors and owners can mint read or full keys. Members list and revoke their own
@@ -86,15 +112,14 @@
 - Add team membership and roles. A user is a viewer, editor or owner of each team they belong to, or a platform
   administrator who reaches every team. The role is read from the database on every request, so removing or
   demoting someone applies on their next call. Viewers read, query and download originals; editors also change
-  corpora, documents, pipelines and evaluations; owners also manage the team's API keys. Providers and
-  `/v1/teams` stay with platform administrators. A user in one team gets `404` for another team's data, the same
+  corpora, documents, pipelines and evaluations; owners also manage the team's API keys. `/v1/teams`
+  stays with platform administrators. A user in one team gets `404` for another team's data, the same
   answer as for an id that does not exist, and `403 forbidden` (or `403 team_archived`) for what their role
   does not allow. Every API key is tied to one team: a key made before this change has none and is refused until
   it is replaced, `POST /v1/keys` stamps the team in the header, and a different team in the header gives
   `400 team_conflict`. `GET /v1/auth/me` lists `memberships`, and `GET /v1/auth/whoami` adds `team_id` and
   `team_name` for a key. API responses now carry `Cache-Control: no-store` and `Vary: X-RAGCentre-Team-ID`.
-  The web UI does not send the team header yet, so listing and creating corpora, keys and providers from the
-  browser needs it before it works against a server with accounts. This changes the initial database
+  This changes the initial database
   migration: recreate a data directory made by an earlier build.
 - Isolate pipelines and caches per team. The owning team of a corpus is part of every node fingerprint, the
   parse cache key, and the key of the embedding, language-model and query-transform caches, so one team's

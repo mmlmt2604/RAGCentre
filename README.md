@@ -11,6 +11,11 @@ chunker re-chunks without re-parsing.
 Everything runs locally on SQLite: one process, a data directory, and no other services unless
 you choose to plug them in.
 
+One deployment can serve a whole organization. Work belongs to teams; people are viewers, editors or
+owners of each team they join, sign in with a local account or through OpenID Connect, and see only their
+teams' data. Platform administrators publish shared providers that teams can use but never read.
+[Running RAGCentre for several teams](docs/teams.md) is the guide for operators.
+
 ## Try it
 
 [`examples/quickstart.md`](examples/quickstart.md) builds two pipelines over a small document set,
@@ -31,6 +36,8 @@ docker compose up --build   # http://localhost:8700 → "Create your account"
 Docker Compose enables first-run browser account setup by default and publishes the application
 only on localhost. Open the URL and create your account; setup closes once an account exists.
 Use `docker compose -p <name> up --build` for a separate installation with its own data volume.
+Compose passes the team, session and single sign-on settings from the environment or a `.env` file; the
+empty defaults are the server's own (see [docs/teams.md](docs/teams.md)).
 
 To create the account from a shell instead of the browser, run this in the running container:
 
@@ -48,9 +55,11 @@ RAGCENTRE_ALLOW_REMOTE_SETUP=0 docker compose up --build
 
 Before publishing the port beyond localhost, create an account and disable first-run browser setup.
 
-On first run, open the web UI and create your account (username + password). The browser stays signed
-in with a cookie; **API keys** (minted under **Account**) are what the CLI, MCP and scripts use. For a
-headless or Docker host, create the account from the server's shell with `ragcentre account init`.
+On first run, open the web UI and create your account (username + password) and the first team's name.
+The first account is a platform administrator; add the people who own each team under **Admin → Users**
+(see [Users and teams](#users-and-teams)). The browser stays signed in with a cookie; **API keys** (minted
+on the **Keys** page, one team each) are what the CLI, MCP and scripts use. For a headless or Docker host,
+create the account from the server's shell with `ragcentre account init`.
 
 Outside Docker Compose, first-run browser setup is enabled on loopback binds. A non-loopback bind
 requires an account (`ragcentre account init`) or an explicit opt-in through
@@ -114,7 +123,9 @@ on the recheck interval. Nothing runs while the UI is closed.
   Language model providers support configuration and connection tests. Chunk enrichment and
   answer generation are planned separately. [Language model protocol](docs/protocols/llm-v1.md)
   and [vector stores](#vector-stores).
-- **Corpus**: a set of documents with a typed metadata schema for filtering.
+- **Team**: the owner of corpora, their pipelines, evaluations and API keys. People belong to teams as
+  viewers, editors or owners. See [Users and teams](#users-and-teams) and [the operator guide](docs/teams.md).
+- **Corpus**: a set of documents with a typed metadata schema for filtering. It belongs to one team.
 - **Pipeline**: parse → chunk → embed → index (vector and/or full-text), plus retrieval settings
   (fusion, reranking, neighbour expansion). See [`examples/pipelines/`](examples/pipelines/).
 - **Query transform**: an optional step in a pipeline's retrieval settings. A language model turns
@@ -182,9 +193,16 @@ ragcentre pipeline create CORPUS -f pipeline.yaml [--dry-run] | list CORPUS | st
 ragcentre query CORPUS "question" [--pipeline ID] [--top-k N] [--filter JSON] [--no-transform]
 ragcentre cache clear --transforms
 ragcentre eval import CORPUS NAME file.jsonl | run DATASET PIPELINE... [--wait] | show RUN
+ragcentre whoami | team list
+ragcentre team create NAME | limits TEAM | budget TEAM PROVIDER | members TEAM      (the last three read the data directory)
+ragcentre account init | create-user NAME | create-key | setup-link NAME | reset-password   (data directory)
 ```
 
-Run `ragcentre COMMAND --help` for details.
+Run `ragcentre COMMAND --help` for details. The CLI sends an API key, and a key belongs to one team, so the
+key decides which team a command acts on; `--team SLUG` (or `RAGCENTRE_TEAM`) states the team you expect and
+a key from another team is refused. API keys cannot read or change providers, so the `provider` commands
+(which need a signed-in owner or platform administrator) are refused with a key: manage providers in the
+web UI.
 
 ## Settings
 
@@ -225,6 +243,12 @@ administrators read everything at `GET /v1/audit`. Retention runs when the serve
 is idle, and on every `POST /admin/gc` that is not a dry run (a dry run reports what it would purge).
 
 ## Users and teams
+
+In a team, viewers read, query and download the original files; editors also change corpora, documents,
+pipelines and evaluations; owners also manage the team's providers, members and API keys and read its audit
+log. Platform administrators hold no team role and reach every team. The role table, team selection, shared
+providers and what they cost, egress, quotas and the limits of this model are in
+[docs/teams.md](docs/teams.md).
 
 The first account is created by first-run setup or `ragcentre account init`, and is a platform administrator.
 Everyone else is created by a platform administrator, who gets back a one-time setup link: `POST /v1/users`
@@ -340,12 +364,13 @@ already exists is not resolved or connected.
 ## Security upgrade
 
 Back up the data directory before opening it with schema version 3. To roll back to an older
-binary, restore that backup.
+binary, restore that backup. A data directory made before teams, users and single sign-on were added must
+be recreated (the initial database migration changed).
 
 - Set existing provider secrets again after upgrading. The server binds each secret to the
   provider's destination and clears it when the destination changes. Use environment variables
   such as `RAGCENTRE_PROVIDER_OPENAI_API_KEY`, or configure dedicated prefixes for your deployment.
-  The API token and encryption key cannot be referenced as provider secrets.
+  The API key and encryption key variables cannot be referenced as provider secrets.
 - The built-in HTTP transport checks the resolved destination immediately before connecting, blocks
   private, loopback and CGNAT addresses by default, and disables redirects and environment proxies.
   Platform administrators can allow an internal service with `RAGCENTRE_EGRESS_ALLOW`; link-local and
@@ -463,7 +488,7 @@ To add a store, follow the [adapter guide](docs/protocols/vector-store-adapter-g
 
 `ragcentre serve` also serves the web UI at `/` when it has been built into
 `src/ragcentre/ui_dist/` (released wheels include it; a source checkout needs one build). Without
-a build, `/` explains how to make one. The UI signs you in with your account, and **Account → API keys**
+a build, `/` explains how to make one. The UI signs you in with your account, switches between your teams, and the **Keys** page
 mints the `read`/`full` keys that MCP, the CLI and scripts use.
 
 ```sh
