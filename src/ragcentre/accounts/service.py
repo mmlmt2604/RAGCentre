@@ -98,9 +98,9 @@ class Accounts:
     def create_account(
         self, username: str, display_name: str, password: str, *, team_name: str | None = None
     ) -> AccountIdentity:
-        """Create the single account and its credential, transactionally. Raises ``Conflict`` if an
-        account already exists (there is no second account in this slice). With ``team_name`` the
-        first team is created in the same transaction; a team whose slug already exists is reused."""
+        """Create the first account (a platform administrator) and its credential, transactionally. Raises
+        ``Conflict`` if an account already exists; other people are made with ``/users``. With ``team_name``
+        the first team is created in the same transaction; a team whose slug already exists is reused."""
         username = validate_username(username)
         validate_password(password)
         if team_name is not None:
