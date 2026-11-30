@@ -142,16 +142,26 @@ class Env:
 
 
 @contextmanager
-def open_env(tmp_path: Path, *, clock: Clock | None = None, **settings: Any) -> Iterator[Env]:
+def open_env(
+    tmp_path: Path,
+    *,
+    clock: Clock | None = None,
+    http_client_factory: Any = None,
+    team_name: str = "Root team",
+    **settings: Any,
+) -> Iterator[Env]:
     """An app on a fresh data directory with its first platform admin (``root``) signed in."""
-    ctx = open_context(Settings(data_dir=tmp_path / "data", workers=0, discovery_urls="off", **settings))
+    ctx = open_context(
+        Settings(data_dir=tmp_path / "data", workers=0, discovery_urls="off", **settings),
+        http_client_factory=http_client_factory,
+    )
     app = create_app(ctx)
     env = Env(ctx, app, Caller(TestClient(app)), clock)
     env._clients.append(env.admin.client)
     try:
         response = env.admin.client.post(
             "/v1/auth/setup",
-            json={"username": "root", "display_name": "Root", "password": PASSWORD, "team_name": "Root team"},
+            json={"username": "root", "display_name": "Root", "password": PASSWORD, "team_name": team_name},
         )
         assert response.status_code == 201, response.text
         env.admin.csrf = response.json()["csrf"]
