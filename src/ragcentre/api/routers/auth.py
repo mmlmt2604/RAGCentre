@@ -26,7 +26,7 @@ from ragcentre.teams import memberships_of
 
 router = APIRouter(tags=["auth"])
 log = logging.getLogger("ragcentre.oidc")
-SSO_COOKIE_PATH = "/v1/auth/oidc"
+SSO_COOKIE_PATH = "/"
 
 
 _verify_sem = threading.BoundedSemaphore(4)

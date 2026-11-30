@@ -267,7 +267,7 @@ def test_a_callback_can_be_used_once(sso: AppContext, idp: MockIdp, caplog: pyte
     cookie = client.cookies[BINDING_COOKIE]
     assert callback(client, url).headers["location"] == "/"
     replay = browser(sso)
-    replay.cookies.set(BINDING_COOKIE, cookie, path="/v1/auth/oidc")
+    replay.cookies.set(BINDING_COOKIE, cookie, path="/")
     assert failed(callback(replay, url))
     assert reason(caplog) == "unknown_state"
     assert sso.db.scalar("SELECT COUNT(*) FROM user_sessions") == 1
@@ -286,7 +286,7 @@ def test_a_callback_from_another_browser_is_refused(
     start(other)
     other_cookie = other.cookies[BINDING_COOKIE]
     forged = browser(sso)
-    forged.cookies.set(BINDING_COOKIE, other_cookie, path="/v1/auth/oidc")
+    forged.cookies.set(BINDING_COOKIE, other_cookie, path="/")
     assert failed(callback(forged, url))
     assert user_count(sso) == 0
 
