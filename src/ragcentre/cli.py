@@ -47,7 +47,9 @@ eval_app = typer.Typer(help="Evaluation datasets and runs.", no_args_is_help=Tru
 parser_app = typer.Typer(help="Check parser and OCR services.", no_args_is_help=True)
 store_app = typer.Typer(help="Check vector stores against live data.", no_args_is_help=True)
 cache_app = typer.Typer(help="Caches kept next to the database.", no_args_is_help=True)
-account_app = typer.Typer(help="The local account and its credentials.", no_args_is_help=True)
+account_app = typer.Typer(
+    help="Accounts, setup links and keys, made directly in the data directory.", no_args_is_help=True
+)
 team_app = typer.Typer(help="Teams: the owners of corpora.", no_args_is_help=True)
 app.add_typer(provider_app, name="provider")
 app.add_typer(corpus_app, name="corpus")
@@ -1285,7 +1287,7 @@ def account_init(
         str | None, typer.Option("--team-name", help="Name of the first team (asked for when left out).")
     ] = None,
 ) -> None:
-    """Create the single account directly in the data directory.
+    """Create the first account (a platform administrator) and the first team directly in the data directory.
 
     This is the headless/Docker path and the operator recovery path. First-run browser setup is
     preferred on loopback; this command works without a running server."""
@@ -1309,7 +1311,9 @@ def account_init(
 
 @account_app.command("reset-password")
 def account_reset_password() -> None:
-    """Set a new password for the account, revoking every browser session."""
+    """Set a new password for the first account (the original administrator), revoking its browser sessions.
+
+    For anyone else, issue a new setup link with 'account setup-link'."""
     from ragcentre.context import open_context
 
     ctx = open_context(_settings())
