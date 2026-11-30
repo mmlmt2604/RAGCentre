@@ -508,6 +508,33 @@ def test_no_group_makes_an_admin_unless_an_admin_group_is_configured(tmp_path: P
         ctx.close()
 
 
+def test_without_an_admin_group_signing_in_leaves_a_hand_made_platform_admin_alone(
+    tmp_path: Path, idp: MockIdp
+) -> None:
+    ctx = open_context(
+        Settings(
+            data_dir=tmp_path / "data",
+            workers=0,
+            egress_allow=("127.0.0.1",),
+            oidc_issuer=idp.issuer,
+            oidc_client_id="ragcentre",
+            oidc_redirect_uri=REDIRECT,
+        )
+    )
+    try:
+        idp.set_user(sub="s-1", preferred_username="root", groups=["staff"])
+        sign_in(browser(ctx), idp)
+        user = user_by_name(ctx, "root")
+        assert user is not None
+        with ctx.db.write() as conn:
+            conn.execute("UPDATE users SET is_platform_admin = 1 WHERE id = ?", (user["id"],))
+        sign_in(browser(ctx), idp)
+        user = user_by_name(ctx, "root")
+        assert user is not None and user["is_platform_admin"] == 1
+    finally:
+        ctx.close()
+
+
 def test_a_disabled_user_cannot_sign_in(sso: AppContext, idp: MockIdp) -> None:
     idp.set_user(sub="s-1", preferred_username="edna", groups=[])
     sign_in(browser(sso), idp)

@@ -324,7 +324,7 @@ def sign_in(ctx: AppContext, claims: Claims) -> dict[str, Any]:
             raise SsoFailed("disabled")
         if claims.groups is not None:
             wants_admin = admin_group is not None and admin_group in claims.groups
-            if wants_admin != bool(user["is_platform_admin"]):
+            if admin_group is not None and wants_admin != bool(user["is_platform_admin"]):
                 conn.execute(
                     "UPDATE users SET is_platform_admin = ?, updated_at = ? WHERE id = ?",
                     (int(wants_admin), now_iso(), user_id),
