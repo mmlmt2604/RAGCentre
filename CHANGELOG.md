@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Rewrite the README, add a contributing guide and move the detailed reference to `docs/reference.md`.
+
 ## 0.0.4
 
 - Add chunk enrichment. An `enrich` pipeline node asks an `llm` provider for a short text per chunk
