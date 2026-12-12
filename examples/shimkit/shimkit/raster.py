@@ -1,4 +1,4 @@
-"""Page images for engines that read images only (EasyOCR, docTR): render a PDF's pages, or open
+"""Page images for engines that read raster input: render a PDF's pages, or open
 an image's frames, as RGB Pillow images.
 
 Needs ``pypdfium2`` (for PDFs) and ``Pillow``, imported on first use: shimkit itself does not depend

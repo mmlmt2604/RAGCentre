@@ -5,95 +5,21 @@ A **shim** is a small web service that puts your OCR or document-parsing engine 
 an ordered list of blocks (headings, paragraphs, tables...) with pages and positions. This guide
 shows the shortest way to write one, what RAGCentre does with what you return, and how to check it.
 
-`examples/` has six complete shims (Docling, MinerU, PaddleOCR, Surya, EasyOCR, docTR) to read next to
-this guide. All of them are built on `examples/shimkit`, the same helper this guide uses. If your
-engine returns only text lines, as EasyOCR and docTR do, `shimkit.lines_to_ir` groups them into
-paragraphs and can guess headings, and `shimkit.render_pages` turns a PDF into page images.
+The [Docling](../../examples/docling_shim/), [MinerU](../../examples/mineru_shim/), and
+[PaddleOCR](../../examples/paddleocr_shim/) services use [shimkit](../../examples/shimkit/).
+For an engine that returns text lines, `shimkit.lines_to_ir` groups lines into paragraphs.
+Use `shimkit.render_pages` when the engine needs raster input.
 
-## 1. A shim in fifty lines
+## 1. Register an engine
 
-Install the helper from a RAGCentre checkout (`pip install ./examples/shimkit`; it is not published
-to PyPI), your engine, and `uvicorn`. This is `examples/shimkit/example/tesseract_shim.py`, a real
-file with its own tests:
+Install the helper from the checkout with `pip install ./examples/shimkit`. Add your engine and
+`uvicorn` to the shim's environment. Use the [Docling app](../../examples/docling_shim/docling_shim/app.py)
+as a reference for converting engine output, declaring options, and starting a service.
 
-```python
-import io
-
-import pytesseract
-from PIL import Image, ImageSequence
-
-from shimkit import ShimError, build_ir, create_app, file_extension, parse_options, string
-
-OPTIONS = [string("lang", "eng", "Tesseract language codes, for example eng or eng+deu")]
-IMAGES = {"png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp"}
-
-
-def tesseract_version() -> str | None:
-    try:
-        return str(pytesseract.get_tesseract_version())
-    except pytesseract.TesseractNotFoundError:
-        return None  # the program is not installed or not on PATH
-
-
-def parse(content: bytes, filename: str, options: dict) -> dict:
-    opts = parse_options(OPTIONS, options)
-    if file_extension(filename) not in IMAGES:
-        raise ShimError(415, "unsupported_media_type", f"{filename}: this service reads images only")
-    if tesseract_version() is None:
-        raise ShimError(503, "engine_unavailable", "the tesseract program is not installed or not on PATH")
-    installed = pytesseract.get_languages()
-    missing = [code for code in opts["lang"].split("+") if code not in installed]  # also "", and a path
-    if missing:
-        raise ShimError(
-            400, "invalid_options", f"lang: no pack for {', '.join(missing)}; installed: {', '.join(installed)}"
-        )
-    image = Image.open(io.BytesIO(content))
-    blocks, pages = [], []
-    for page, frame in enumerate(ImageSequence.Iterator(image), start=1):
-        words = pytesseract.image_to_data(frame, lang=opts["lang"], output_type=pytesseract.Output.DICT)
-        paragraphs: dict[tuple, list[int]] = {}
-        for i, text in enumerate(words["text"]):
-            if text.strip():
-                paragraphs.setdefault((words["block_num"][i], words["par_num"][i]), []).append(i)
-        for indexes in paragraphs.values():
-            boxes = [(words["left"][i], words["top"][i], words["width"][i], words["height"][i]) for i in indexes]
-            blocks.append(
-                {
-                    "type": "paragraph",
-                    "text": " ".join(words["text"][i] for i in indexes),
-                    "page": page,
-                    "bbox": [min(x for x, _, _, _ in boxes), min(y for _, y, _, _ in boxes),
-                             max(x + w for x, _, w, _ in boxes), max(y + h for _, y, _, h in boxes)],
-                }
-            )  # fmt: skip
-        pages.append({"page": page, "width": frame.width, "height": frame.height})
-    return build_ir(blocks, pages, source_name=filename)
-
-
-app = create_app(
-    name="tesseract-shim",
-    version=lambda: f"0.1.0+tesseract.{tesseract_version() or 'unavailable'}",  # RAGCentre pins this
-    engine_check=lambda: tesseract_version() is not None,  # /info says "unreachable" and stays up
-    mime_types=["image/png", "image/jpeg", "image/tiff", "image/bmp", "image/webp"],
-    capabilities={"page_images": False},
-    api_key_env="TESSERACT_SHIM_API_KEY",
-    parse=parse,
-    options=OPTIONS,
-    serialise=True,  # one document at a time
-    jobs=True,  # parse in the background, so a slow scan is no problem
-)
-```
-
-Run it and check it:
-
-```sh
-uvicorn tesseract_shim:app --port 8710
-ragcentre parser check http://127.0.0.1:8710 --file scan.png
-ragcentre provider add -f examples/providers/tesseract-parser.yaml   # to route files to it
-```
-
-The check selects its packaged PNG for this image-only service. Use `--file` to check one of your own scans.
-Multi-frame TIFF input produces one page entry for every frame.
+Start your app with `uvicorn my_shim:app --port 8704`. Run
+`ragcentre parser check http://127.0.0.1:8704 --file scan.png` against a document the engine accepts.
+Copy the [parser provider example](../../examples/providers/docling-parser.yaml), set its
+`base_url` to your shim, and register it with `ragcentre provider add -f FILE`.
 
 What `create_app` gives you:
 
@@ -130,8 +56,7 @@ blocks with page numbers is a perfectly good shim.
 ### Mapping advice
 
 - **Reading order.** `blocks` must be in reading order. If your engine returns words or lines with
-  coordinates, group them into paragraphs first (the example uses Tesseract's block and paragraph
-  numbers) and sort columns left to right.
+  coordinates, group them into paragraphs first and sort columns left to right.
 - **Headings.** If the engine has no heading label, a size or style heuristic is better than none,
   but give a level only if you are fairly sure: a wrong nesting is worse than a flat one.
 - **Tables.** Convert cells to Markdown (`shimkit.table_to_markdown` takes HTML). If you only have
@@ -172,7 +97,7 @@ different version, parsing is refused (`provider_version_drift`) until the user 
 That is what keeps two versions of an engine from being mixed in one index. So:
 
 - Put **everything that changes output** in the version: your shim's own version, the engine's
-  version, and the model or language pack. `0.1.0+tesseract.5.3.0` is a good shape.
+  version, and the model or language pack. `0.2.0+engine.5.3.0` is a good shape.
 - Bump your own version whenever you change the mapping.
 - If the engine sits behind a server that reports no version, end the version in `.remote` and tell
   users to set the provider's `revision` whenever they change the server.

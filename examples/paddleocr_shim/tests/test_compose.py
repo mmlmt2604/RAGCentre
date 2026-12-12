@@ -6,7 +6,7 @@ from pathlib import Path
 
 def test_compose_forwards_every_variable_the_shim_reads():
     root = Path(__file__).resolve().parents[3]
-    variable = re.compile(r"\b(?:PADDLEOCR_SHIM|PADDLEOCR_VL|PADDLEX_SERVING)(?:_[A-Z]+)+\b")
+    variable = re.compile(r"\b(?:PADDLEOCR_SHIM|PADDLEX_SERVING)(?:_[A-Z]+)+\b")
     read = set()
     for source in (Path(__file__).resolve().parents[1] / "paddleocr_shim").glob("*.py"):
         read.update(variable.findall(source.read_text()))
@@ -15,5 +15,5 @@ def test_compose_forwards_every_variable_the_shim_reads():
     )
     assert service
     forwarded = set(re.findall(r"^\s+((?:PADDLEOCR|PADDLEX)_[A-Z_]+):", service["body"], re.MULTILINE))
-    assert {"PADDLEOCR_VL_BACKEND", "PADDLEX_SERVING_URL"} <= read
+    assert {"PADDLEOCR_SHIM_LANG", "PADDLEX_SERVING_URL"} <= read
     assert sorted(read - forwarded) == []

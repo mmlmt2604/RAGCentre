@@ -193,3 +193,17 @@ def test_rerank_failure_is_502_and_no_retry(
     assert response.json()["error"]["code"] == "provider_error"
     assert fakes.count("reranker", "/rerank") == 1
     assert ask(client, (cid, pid)).status_code == 200
+
+
+def test_query_names_the_store_whose_adapter_is_missing(
+    ctx: AppContext, client: TestClient, ready: tuple[str, str]
+) -> None:
+    # A provider row left by an installation with an adapter that is no longer available.
+    ctx.db.execute("UPDATE providers SET type = 'legacy-adapter', updated_at = 'z' WHERE kind = 'vector_store'")
+
+    response = ask(client, ready)
+
+    assert response.status_code == 502, response.text
+    error = response.json()["error"]
+    assert error["code"] == "provider_error"
+    assert "vector_store/legacy-adapter is not installed" in error["message"]

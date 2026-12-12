@@ -9,7 +9,7 @@ Input, one dict per page::
 
 The shapes come from ``paddlex/inference/pipelines/layout_parsing/result_v2.py`` (page fields) and
 ``layout_objects.py`` (``LayoutBlock``: ``label``, ``content``, ``bbox``, ``order_index``);
-``title_level`` is **not** set by PP-StructureV3 (only PaddleOCR-VL assigns it); the engine module
+``title_level`` is **not** set by PP-StructureV3; the engine module
 applies PaddleX's ``assign_levels_to_parsing_res`` when the ``heading_levels`` option is on. It
 sets it on ``paragraph_title`` blocks only, and it starts at 1.
 
@@ -29,7 +29,7 @@ Label                                      IR block
 ``table_title``, ``chart_title``,          ``caption``
 ``figure_title``,
 ``figure_table_chart_title``
-``footnote``, ``vision_footnote``          ``footnote``
+``footnote``          ``footnote``
 ``header``                                 ``page_header``
 ``footer``, ``number``                     ``page_footer``
 ``header_image``, ``footer_image``,        dropped
@@ -53,7 +53,7 @@ _PARAGRAPHS = {"text", "abstract", "content", "reference"}
 _FIGURES = {"image", "figure", "chart", "flowchart", "seal"}
 _CAPTIONS = {"table_title", "chart_title", "figure_title", "figure_table_chart_title"}
 _FOOTERS = {"footer", "number"}
-_FOOTNOTES = {"footnote", "vision_footnote"}  # vision_footnote: PaddleOCR-VL's note under a picture or table
+_FOOTNOTES = {"footnote"}
 # PaddleOCR has no list label: a line that starts with a bullet or a number is, with this guess, an item.
 _BULLET = re.compile(r"^[\u2022\u00b7\u25cf\u25aa\u25e6\u2023*\-\u2013\u2014]\s+(?=\S)")
 _NUMBERED = re.compile(r"^(?:\d{1,3}[.)]|\([0-9]{1,3}\)|[a-z][.)])\s+(?=\S)")
@@ -122,7 +122,7 @@ def _list_items(block: dict[str, Any]) -> list[dict[str, Any]]:
 def to_ir(
     pages: list[dict[str, Any]], *, source_name: str | None = None, list_heuristic: bool = False
 ) -> dict[str, Any]:
-    """Convert reduced PP-StructureV3 or PaddleOCR-VL page results to a Document IR ``dict``."""
+    """Convert reduced PP-StructureV3 page results to a Document IR ``dict``."""
     blocks: list[dict[str, Any]] = []
     ir_pages: list[dict[str, Any]] = []
     for page in sorted(pages, key=lambda p: int(p["page"])):

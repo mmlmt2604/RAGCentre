@@ -30,7 +30,7 @@ export type Pick = { reuse: string } | { create: ProviderCreate };
 export type GuideChoice = { mode: "guide"; engine: EngineId; runWith: RunWith; url?: string };
 export type ParserChoice = GuideChoice | { mode: "text" } | { mode: "shim"; service: OcrService } | { mode: "url"; url: string } | { mode: "existing"; name: string };
 export type EmbedderChoice = { mode: "hash" } | { mode: "openai"; url: string; model: string } | { mode: "existing"; name: string };
-export type StoreChoice = { mode: "sqlite" } | { mode: "qdrant"; url: string } | { mode: "chroma"; host: string; port: string } | { mode: "existing"; name: string };
+export type StoreChoice = { mode: "sqlite" } | { mode: "qdrant"; url: string } | { mode: "existing"; name: string };
 export type Retrieval = "hybrid" | "dense";
 
 export interface Choices {
@@ -97,10 +97,6 @@ export function validateStep(step: number, c: Choices, takenCorpora: Set<string>
   }
   if (step === 3) {
     if (c.store.mode === "qdrant" && !isUrl(c.store.url)) e.storeUrl = "Enter the Qdrant server address, for example http://qdrant:6333.";
-    if (c.store.mode === "chroma") {
-      if (!c.store.host.trim()) e.storeHost = "Enter the Chroma host.";
-      if (!/^\d{1,5}$/.test(c.store.port.trim())) e.storePort = "Enter a port number.";
-    }
   }
   if (step === 4) {
     const name = c.corpus.trim();
@@ -155,8 +151,7 @@ export function embedderPick(c: EmbedderChoice, taken: Set<string>): Pick {
 export function storePick(c: StoreChoice, taken: Set<string>): Pick {
   if (c.mode === "existing") return { reuse: c.name };
   if (c.mode === "sqlite") return { create: { name: freeName("local-sqlite", taken), kind: "vector_store", type: "sqlite_vec", config: {} } };
-  if (c.mode === "qdrant") return { create: { name: freeName("qdrant", taken), kind: "vector_store", type: "qdrant", config: { url: c.url.trim() } } };
-  return { create: { name: freeName("chroma", taken), kind: "vector_store", type: "chroma", config: { host: c.host.trim(), port: Number(c.port) } } };
+  return { create: { name: freeName("qdrant", taken), kind: "vector_store", type: "qdrant", config: { url: c.url.trim() } } };
 }
 
 /** The pipeline the choices describe, once every provider has a name. */

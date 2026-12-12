@@ -54,14 +54,6 @@ ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 _STORE_TUNING_FIELDS: dict[str, tuple[str, ...]] = {
     "qdrant": ("hnsw_ef",),
     "pgvector": ("ef_search", "max_scan_tuples"),
-    "chroma": ("ef_search",),
-    "lancedb": ("nprobes",),
-    "redis": ("ef_runtime",),
-    "weaviate": ("hnsw_ef",),
-    "elasticsearch": ("num_candidates_factor", "request_timeout"),
-    "opensearch": ("num_candidates_factor", "request_timeout"),
-    "milvus": ("hnsw_ef",),
-    "mongodb": ("exact", "num_candidates_factor"),
 }
 
 # Providers created automatically on first start. They are marked built-in and cannot be deleted.
@@ -217,18 +209,7 @@ class ProviderManager:
 
     def _validate_destinations(self, type_: str, config: dict[str, Any]) -> None:
         validate_store_path(self.ctx.settings.data_dir, type_, config)
-        endpoint_config = dict(config)
-        if type_ == "chroma":
-            if config.get("mode") != "http":
-                endpoint_config.pop("host", None)
-            if config.get("mode") != "cloud":
-                endpoint_config.pop("cloud_host", None)
-        if type_ == "lancedb":
-            # The URI authority is an object-store bucket or database name.
-            endpoint_config.pop("uri", None)
-        if type_ == "redis" and str(config.get("url", "")).startswith("unix:///"):
-            endpoint_config.pop("url", None)
-        validate_destination(endpoint_config, self.ctx.settings.egress_allow)
+        validate_destination(config, self.ctx.settings.egress_allow)
 
     def create(self, name: str, kind: str, type_: str, config: Mapping[str, Any]) -> ProviderRow:
         if not NAME_RE.match(name):

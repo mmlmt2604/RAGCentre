@@ -42,10 +42,8 @@ Return the mathematical score, not a database-specific relevance score. Higher i
 | `dot` | the raw dot product | inner product `s` → `s`; negative inner product `d` → `−d`; `1 − dot` → `1 − d` |
 | `l2` | negative Euclidean distance −√Σ(xᵢ−yᵢ)² | distance `d` → `−d`; **squared** distance `d` → `−√d` |
 
-The last row is the one that bites: Pinecone, Milvus, Weaviate, LanceDB, Elasticsearch and
-OpenSearch all return a squared or transformed Euclidean value in one mode or another. Check the
-vendor's docs and, better, run a two-record round trip and confirm you get the same ordering and
-scores as a brute-force calculation. For a zero vector, cosine similarity is `0`. Do not advertise
+Some databases return squared or transformed Euclidean values. Use a two-record round trip to
+check the ordering and scores against a brute-force calculation. For a zero vector, cosine similarity is `0`. Do not advertise
 `dot` if your database needs unit-length vectors and cannot return the raw dot product for
 arbitrary inputs.
 
@@ -91,7 +89,7 @@ approaches, both valid:
 
    def compile(f):
        if isinstance(f, And):
-           return {"must": [compile(i) for i in f.items]}      # e.g. Qdrant/Elasticsearch
+           return {"must": [compile(i) for i in f.items]}      # e.g. Qdrant
        if isinstance(f, Or):
            return {"should": [compile(i) for i in f.items]}
        assert isinstance(f, Cond)
@@ -132,9 +130,7 @@ default sensibly:
 
 - `max_dim`: set it to the database's real dimension ceiling, so RAGCentre fails an oversized
   collection at create time instead of mid-ingestion.
-- `consistency`: `"eventual"` when a successful write may not be visible to a query yet (Pinecone,
-  Elasticsearch before a refresh). RAGCentre surfaces it; the contract suite's `settle` hook is how
-  its tests wait.
+- `consistency`: `"eventual"` when a successful write may not be visible to a query yet. The contract suite uses the `settle` hook to wait for visibility.
 - `filter_exact`: `false` only when the database cannot guarantee filtered top-`k` (see above).
 - `max_collections`: informational.
 

@@ -1,7 +1,7 @@
 # Reference
 
 The details behind the [README](../README.md): running the server and setting up an account, OCR
-detection, query transforms, the command line, settings, security upgrade notes, writing your own
+detection, query transforms, the command line, settings, security notes, writing your own
 services, vector-store operation, and the web UI.
 
 ## Running the server and account setup
@@ -65,7 +65,7 @@ Office documents and images:
 docker compose --profile docling up --build     # RAGCentre, and Docling on http://docling:8701
 ```
 
-The other profiles are `mineru`, `paddleocr`, `surya`, `easyocr` and `doctr`. Register the parser with the `base_url`
+The other profiles are `mineru` and `paddleocr`. Register the parser with the `base_url`
 shown (see [`examples/providers/`](../examples/providers/)); each service's README has the details.
 
 
@@ -173,40 +173,27 @@ Run `ragcentre COMMAND --help` for details.
 | `RAGCENTRE_MAX_ATTEMPTS` | `5` | Attempts before a retryable failure becomes permanent |
 | `RAGCENTRE_LOG_LEVEL` | `INFO` | JSON logs on standard error |
 
-## Security upgrade
+## Security notes
 
-Back up the data directory before opening it with schema version 3. To roll back to an older
-binary, restore that backup.
-
-- Set existing provider secrets again after upgrading. The server binds each secret to the
-  provider's destination and clears it when the destination changes. Use environment variables
-  such as `RAGCENTRE_PROVIDER_OPENAI_API_KEY`, or configure dedicated prefixes for your deployment.
-  The API token and encryption key cannot be referenced as provider secrets.
+- The server binds each provider secret to the provider's destination and clears it when the
+  destination changes. Use environment variables such as `RAGCENTRE_PROVIDER_OPENAI_API_KEY`, or
+  configure dedicated prefixes for your deployment. The API token and encryption key cannot be
+  referenced as provider secrets.
 - The built-in HTTP transport blocks link-local and known cloud metadata addresses at connect time
   and disables redirects and environment proxies. SDK-backed stores are subject to configuration
   checks for explicit endpoints. Enforce the same restrictions with network egress controls for
   SDK-resolved endpoints and OCR services that make their own upstream connections.
-- Use relative local store paths under `<data dir>/stores/`. Move existing stores configured
-  with a path into that directory and update the provider configuration. Existing stores in the
-  default locations are recognized automatically.
-- Run `ragcentre rebuild-broken-indexes` against the data directory if an index is flagged with a
-  legacy name collision. Start the ingestion workers to repopulate it. Old vector collections are
-  left for retirement by the store administrator after verifying the rebuild.
-- Run ingestion workers to process deletions and old content purges. SQLite 3.42 or later is
-  required for FTS secure deletion. Configure retention separately for backups and external
-  services.
+- Local store paths are relative to `<data dir>/stores/`.
+- Ingestion workers process deletions and old content purges. SQLite 3.42 or later is required for
+  FTS secure deletion. Configure retention separately for backups and external services.
 
 ## Writing your own services
 
 - [`docs/protocols/parser-v1.md`](protocols/parser-v1.md): parse files into the Document IR.
   [`examples/docling_shim/`](../examples/docling_shim/) is a complete parser service built on Docling;
-  [`mineru_shim/`](../examples/mineru_shim/), [`paddleocr_shim/`](../examples/paddleocr_shim/) and
-  [`surya_shim/`](../examples/surya_shim/) do the same for MinerU, PaddleOCR and Surya, on a small
-  shared package, [`shimkit/`](../examples/shimkit/). Each can run its engine in-process or call a server
-  you already run (docling-serve, a MinerU API server, PaddleX serving, a Surya inference server), takes
-  typed options, and parses long documents as background jobs. For plain OCR of scans and photos,
-  [`easyocr_shim/`](../examples/easyocr_shim/) and [`doctr_shim/`](../examples/doctr_shim/) wrap EasyOCR and
-  docTR, which read text lines only; the shims group the lines into paragraphs and can guess headings.
+  [`mineru_shim/`](../examples/mineru_shim/) and [`paddleocr_shim/`](../examples/paddleocr_shim/) provide
+  MinerU and PaddleOCR PP-StructureV3. All three use [`shimkit/`](../examples/shimkit/), accept typed
+  options, and support background parsing. Each can call an engine server you already run.
   [`docs/protocols/parser-shim-guide.md`](protocols/parser-shim-guide.md) shows how to plug in
   another engine, and `ragcentre parser check <url>` tells you whether a service is usable and which
   RAGCentre features its output feeds.
@@ -217,9 +204,8 @@ binary, restore that backup.
 
 ## Vector stores
 
-`sqlite_vec` works out of the box. Every other store needs its optional extra
-(`pip install "ragcentre[qdrant]"`, and so on); RAGCentre does not install them, and using a store
-whose extra is missing fails with an error naming it. Secrets (API keys, connection strings) are
+`sqlite_vec` and the HTTP store work out of the box. Install `ragcentre[qdrant]` or
+`ragcentre[pgvector]` to use those databases. Secrets (API keys, connection strings) are
 never written in a provider file: reference an environment variable (`secrets: {api_key: {env: NAME}}`)
 or set a stored value with `ragcentre provider set-secret`. Each store has an example provider file
 under [`examples/providers/`](../examples/providers/), registered with `ragcentre provider add -f FILE`.
@@ -228,21 +214,13 @@ For Docker Compose, select the client extras when building the application image
 empty, so optional clients are installed only when selected:
 
 ```sh
-# Include the Chroma client in this installation's application image.
-RAGCENTRE_EXTRAS=chroma docker compose -p ragcentre-fresh up -d --build ragcentre
-
-# Include several clients: comma-separated package extra names.
-RAGCENTRE_EXTRAS=chroma,qdrant docker compose -p ragcentre-fresh build ragcentre
+RAGCENTRE_EXTRAS=qdrant docker compose up -d --build ragcentre
+RAGCENTRE_EXTRAS=qdrant,pgvector docker compose build ragcentre
 ```
 
-Keep `RAGCENTRE_EXTRAS=chroma` (or your selected list) in Compose's `.env` file to retain the
-selection on future builds. Existing account and document volumes are preserved when rebuilding.
-For a direct Docker build, use `docker build --build-arg RAGCENTRE_EXTRAS=chroma -t ragcentre:chroma .`.
-Selecting a provider in the web UI does not install dependencies; changing the extras requires a
-new image build. Chroma's server still runs separately. With the test server published on host
-port 58000, use `{"mode": "http", "host": "host.docker.internal", "port": 58000, "ssl": false}`
-from the application container; if both services share a Docker network, use its service name and
-internal port instead. A container's `localhost` refers to that container.
+Set `RAGCENTRE_EXTRAS` in the Compose `.env` file to keep the same selection on future builds.
+The database runs separately. Use its service name on a shared Docker network or
+`host.docker.internal` for a service running on the host.
 
 <!-- vector-stores:start -->
 | Type | Install | Metrics | Exact filters | Consistency | Max dim | Max batch | Config example | Details |
@@ -250,18 +228,9 @@ internal port instead. A container's `localhost` refers to that container.
 | `sqlite_vec` | built in | cosine, l2 | yes | immediate | none known | 1,000 | `{"prefix": "staging_"}` | [example](../examples/providers/sqlite-vec-prefixed.yaml) |
 | `qdrant` | `ragcentre[qdrant]` | cosine, dot, l2 | yes | immediate | none known | 256 | `{"url": "https://HOST:6333", "quantization": "scalar"}` | [example](../examples/providers/qdrant-cloud.yaml) |
 | `pgvector` | `ragcentre[pgvector]` | cosine, dot, l2 | yes | immediate | 16,000 | 500 | `{"vector_type": "halfvec", "hnsw_m": 16}` | [example](../examples/providers/pgvector-halfvec.yaml) |
-| `chroma` | `ragcentre[chroma]` | cosine, dot, l2 | yes | immediate | none known | 1,000 | `{"mode": "http", "host": "localhost", "port": 8000}` | [example](../examples/providers/chroma-http.yaml) |
-| `lancedb` | `ragcentre[lancedb]` | cosine, dot, l2 | yes | immediate | none known | 1,000 | `{"uri": "lancedb", "index_type": "IVF_FLAT"}` | [example](../examples/providers/lancedb-local.yaml) |
-| `redis` | `ragcentre[redis]` | cosine, dot, l2 | yes | immediate | none known | 256 | `{"url": "redis://localhost:6379/0", "algorithm": "hnsw"}` | [example](../examples/providers/redis-hnsw.yaml) |
-| `weaviate` | `ragcentre[weaviate]` | cosine, dot, l2 | yes | immediate | 65,535 | 256 | `{"url": "http://localhost:8080"}` | [example](../examples/providers/weaviate.yaml) |
-| `elasticsearch` | `ragcentre[elasticsearch]` | cosine, dot, l2 | yes | immediate | 4,096 | 500 | `{"url": "https://localhost:9200", "index_options": "hnsw"}` | [example](../examples/providers/elasticsearch.yaml) |
-| `opensearch` | `ragcentre[opensearch]` | cosine, dot, l2 | yes | immediate | 16,000 | 500 | `{"url": "https://localhost:9200", "engine": "faiss"}` | [example](../examples/providers/opensearch.yaml) |
-| `milvus` | `ragcentre[milvus]` | cosine, dot, l2 | yes | immediate | 32,768 | 256 | `{"uri": "milvus.db", "index_type": "FLAT"}` | [example](../examples/providers/milvus-lite.yaml) |
-| `pinecone` | `ragcentre[pinecone]` | cosine, dot, l2 | **no** | **eventual** | 20,000 | 1,000 | `{"index_name": "ragcentre"}` | [example](../examples/providers/pinecone.yaml) |
-| `mongodb` | `ragcentre[mongodb]` | cosine, l2 | **no** | **eventual** | 8,192 | 500 | `{"database": "ragcentre", "exact": false}` | [example](../examples/providers/mongodb-atlas.yaml) |
 | `http` | built in | cosine, dot, l2 | yes | immediate | none known | 1,000 | `{"url": "http://127.0.0.1:8702"}` | [example](../examples/providers/http-vector-store.yaml), [protocol](protocols/vector-store-v1.md) |
 
-The guarantees are each type's best case. An instance can report less: `http` reads them from the service's `/info`, Pinecone's depend on the index, Chroma Cloud takes 300 records per write, LanceDB Cloud (`db://`) is eventually consistent without exact filters, and MongoDB with `exact: true` filters exactly. `ragcentre store check` shows what a live store gives. Filters are exact when a filtered search returns `k` matches whenever `k` exist; “eventual” consistency means a write may not be searchable at once.
+The guarantees are each type's best case. An instance can report less: `http` reads them from the service's `/info`. `ragcentre store check` shows what a live store gives. Filters are exact when a filtered search returns `k` matches whenever `k` exist; “eventual” consistency means a write may not be searchable at once.
 <!-- vector-stores:end -->
 
 This table is generated from the store registry (`ragcentre store list --markdown`), and a test
@@ -272,13 +241,7 @@ provider. HTTP stores capture their service name, version and actual capabilitie
 the provider detail page uses those reported capabilities, and a connection test refreshes them.
 
 pgvector retries a short filtered HNSW result with an exact scan over matching rows, preserving
-filtered result counts even when scan limits are reached. Quantized Elasticsearch indexes require
-8.18 or later for full-precision score rescoring. MongoDB filter metadata and integer operands must
-stay within ±2⁵³, where its search index preserves numeric comparisons. Milvus coordinates schema
-changes across worker processes on one host; separate hosts must use separate prefixes or serialize
-schema changes externally. Back up Pinecone's local collection catalog with the RAGCentre data directory.
-The [Milvus, Weaviate and Pinecone guide](vector-database-integrations.md) covers deployment,
-collection ownership, configuration examples and validation.
+filtered result counts even when scan limits are reached.
 
 To add a store, follow the [adapter guide](protocols/vector-store-adapter-guide.md): publish a
 `VectorStoreType` through the `ragcentre.vector_stores` entry point and pass

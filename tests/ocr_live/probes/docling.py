@@ -4,9 +4,8 @@ Docling is for layout: headings, tables, lists, formulas, figures. Its OCR is a 
 the Docling table of ``docs/plans/ocr-verification-plan.md``. Fixtures not named here are in ``make_fixtures.py``.
 
 Docling's default ``ocr_engine`` is ``auto``, which selects an installed engine. The option probes pin
-``easyocr`` to separate an option's effect from engine selection. Set ``OCR_LIVE_DOCLING_OCR_ENGINE`` to use
-another installed engine for those probes. The default ``auto`` pair and one probe per engine also run.
-The EasyOCR weights must already be cached for an offline run.
+``rapidocr`` to separate an option's effect from engine selection. Set ``OCR_LIVE_DOCLING_OCR_ENGINE`` to use
+another installed engine for those probes. The default ``auto`` pair and opt-in engine checks also run.
 
 Probes that need something a machine may lack say so with ``requires``: the ``tesseract`` program, macOS for
 ``ocrmac``, and ``OCR_LIVE_DOCLING_RAPIDOCR`` for a venv that has ``onnxruntime`` installed.
@@ -25,7 +24,8 @@ from probe import Check, Observation, Probe, Verdict
 from table_checks import html_rows as html_rows
 from table_checks import table_cells
 
-ENGINE = os.environ.get("OCR_LIVE_DOCLING_OCR_ENGINE", "easyocr")
+ENGINE = os.environ.get("OCR_LIVE_DOCLING_OCR_ENGINE", "rapidocr")
+NEEDS_EASYOCR = ("env:OCR_LIVE_DOCLING_EASYOCR",)
 NEEDS_TESSERACT = ("bin:tesseract",)
 NEEDS_MACOS = ("platform:darwin",)
 NEEDS_RAPIDOCR = ("env:OCR_LIVE_DOCLING_RAPIDOCR",)
@@ -418,8 +418,9 @@ PROBES = [
         fixture="scan_clean.png",
         options={"ocr_engine": "easyocr"},
         predicate=P.recall_at_least(0.8),
-        tier="B",
-        note="easyocr reads the clean scan.",
+        tier="C",
+        requires=NEEDS_EASYOCR,
+        note="Runs only when this Docling deployment includes EasyOCR.",
     ),
     Probe(
         id="docling.ocr_engine_auto",
@@ -483,6 +484,7 @@ PROBES = [
         predicate=P.all_of(
             "german_read_and_spelled", P.recall_at_least(0.8), exact_words_pair("umlaut_words", 0.8, 0.3)
         ),
+        requires=NEEDS_EASYOCR,
         tier="C",
         note="de reads the German scan with its umlauts and eszett spelled right, and en spells them without the "
         "accent. Recall cannot tell the two apart (difflib forgives one letter), so the fixture's umlaut words "
@@ -495,6 +497,7 @@ PROBES = [
         options={"ocr_engine": "easyocr", "ocr_lang": ["de"]},
         control={"ocr_engine": "easyocr", "ocr_lang": ["en"]},
         predicate=P.recall_above_control(margin=0.05, treatment_min=0.8),
+        requires=NEEDS_EASYOCR,
         gate="record",
         tier="C",
         note="The plan's claim that the wrong language lowers fuzzy recall. Measured recall is 0.982 with de and "

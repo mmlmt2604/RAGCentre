@@ -42,7 +42,7 @@ describe("first-run OCR guide", () => {
 
   it.each([
     ["Docling", "http://docling:8701"],
-    ["Surya", "http://surya:8704"],
+    ["MinerU", "http://mineru:8702"],
   ])("selects %s when it appears and leaves Continue focused", async (label, url) => {
     const { state, queryClient } = renderApp("/", "no-shim");
     const { user, dialog } = await startParse();

@@ -12,16 +12,12 @@ from urllib.parse import urlsplit
 
 log = logging.getLogger("ragcentre.ocr")
 
-# The Compose service names and ports of examples/*_shim (and of shimkit's Tesseract example).
+# The Compose service names and ports of examples/*_shim.
 # Keep the welcome guide catalogue in ui/src/features/welcome/engines.ts in sync.
 KNOWN_SHIMS = (
     ("docling", 8701),
     ("mineru", 8702),
     ("paddleocr", 8703),
-    ("surya", 8704),
-    ("easyocr", 8705),
-    ("doctr", 8706),
-    ("tesseract", 8710),
 )
 DOCKER_HOST = "host.docker.internal"
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})

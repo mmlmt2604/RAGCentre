@@ -15,7 +15,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
 COPY --from=ui /app/src/ragcentre/ui_dist ./src/ragcentre/ui_dist
-# Comma-separated optional package extras, e.g. chroma or chroma,qdrant. Empty keeps the base image.
+# Comma-separated optional package extras, e.g. qdrant or qdrant,pgvector. Empty keeps the base image.
 ARG RAGCENTRE_EXTRAS=""
 RUN uv build --wheel --out-dir /dist \
  && uv venv /opt/venv \

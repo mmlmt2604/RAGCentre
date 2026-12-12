@@ -243,7 +243,7 @@ def test_suggested_name_avoids_taken_names(world: World) -> None:
 def test_candidate_addresses() -> None:
     native = addresses.candidate_urls("auto", container=False)
     docker = addresses.candidate_urls("auto", container=True)
-    assert "http://127.0.0.1:8701" in native and not any("docling" in u for u in native)
+    assert native == [f"http://127.0.0.1:{port}" for port in (8701, 8702, 8703)]
     assert URL in docker and HOST_URL in docker and not any("127.0.0.1" in u for u in docker)
     assert addresses.candidate_urls("off", container=True) == []
     assert addresses.candidate_urls("http://gpu:9/ , ftp://x, http://u:p@h:1", container=False) == ["http://gpu:9"]

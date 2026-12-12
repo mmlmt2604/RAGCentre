@@ -59,7 +59,7 @@ def validate_destination(config: Mapping[str, Any], allow: tuple[str, ...]) -> N
             continue  # Local paths are checked separately.
         try:
             parsed = urlsplit(value if "://" in value else f"//{value}")
-            # MongoDB connection strings can contain multiple hosts.
+            # Connection strings can contain multiple hosts.
             authority = parsed.netloc.rsplit("@", 1)[-1]
             for endpoint in authority.split(","):
                 host = urlsplit(f"//{endpoint}").hostname

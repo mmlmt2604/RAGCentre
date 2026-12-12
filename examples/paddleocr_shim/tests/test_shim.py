@@ -222,7 +222,7 @@ def test_service_endpoints() -> None:
     client = TestClient(create_app(fake_engine(calls)))
     info = client.get("/info").json()
     assert info["protocol"] == "ragcentre.parser/v1" and info["name"] == NAME == "paddleocr-shim"
-    assert info["version"].startswith("0.1.0+paddleocr.")
+    assert info["version"].startswith("0.2.0+paddleocr.")
     assert info["mime_types"] == ["application/pdf", "image/png", "image/jpeg", "image/bmp", "image/tiff", "image/webp"]
     assert info["capabilities"] == {"page_images": False, "async": True}
 
@@ -262,6 +262,24 @@ def test_service_endpoints() -> None:
     assert down.status_code == 503 and down.json()["error"]["code"] == "engine_unavailable"
 
 
+@pytest.mark.parametrize("mode", ["", "?mode=async"])
+def test_unknown_pipeline_is_rejected_before_parsing(mode: str) -> None:
+    calls: list[tuple[Any, ...]] = []
+    client = TestClient(create_app(fake_engine(calls)))
+    schema = client.get("/info").json()["options_schema"]["properties"]["pipeline"]
+    assert schema["enum"] == ["structure_v3"]
+    rejected = client.post(
+        f"/parse{mode}",
+        files={"file": ("scan.png", b"png", "image/png")},
+        data={"options": '{"pipeline":"vl"}'},
+    )
+    assert rejected.status_code == 400
+    assert rejected.json()["error"]["code"] == "invalid_options"
+    assert "structure_v3" in rejected.json()["error"]["message"]
+    assert calls == []
+    assert post(client, options={"pipeline": "structure_v3"}).status_code == 200
+
+
 @pytest.mark.parametrize(
     "name", ["scan.PNG", "scan.jpg", "scan.jpeg", "scan.bmp", "scan.tif", "scan.TIFF", "scan.webp"]
 )
@@ -279,7 +297,7 @@ def test_lang_is_part_of_the_version(monkeypatch: pytest.MonkeyPatch) -> None:
     assert service_version("en").endswith(".lang-en")
     monkeypatch.setenv("PADDLEOCR_SHIM_LANG", "fr")
     info = TestClient(create_app(fake_engine([]))).get("/info").json()
-    assert info["version"].endswith(".lang-fr") and info["version"].startswith("0.1.0+paddleocr.")
+    assert info["version"].endswith(".lang-fr") and info["version"].startswith("0.2.0+paddleocr.")
 
 
 def test_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -375,7 +393,7 @@ def test_engine_passes_options_to_the_constructor_and_predict(fake_paddleocr: ty
     pages = engine(b"%PDF-data", "m.PDF", {**OPTIONS, "seals": True, "orientation": True})
     (pipeline,) = fake_paddleocr.instances
     expected = {**FLAGS, "use_seal_recognition": True, "use_doc_orientation_classify": True}
-    assert pipeline.kwargs == expected  # features must be on when the pipeline is built
+    assert pipeline.kwargs == {**expected, "enable_mkldnn": False}
     (path, kwargs, content) = pipeline.predict_calls[0]
     assert kwargs == expected and content == b"%PDF-data" and path.suffix == ".pdf"
     assert not path.exists()  # the temporary file is removed
@@ -607,7 +625,7 @@ def test_options_are_published_and_typos_are_rejected() -> None:
     assert "definitely_not_an_option" in bad.json()["error"]["message"] and calls == []
 
 
-# --- more engine options, PaddleOCR-VL and the list heuristic ---------------------------------------
+# --- more engine options and the list heuristic ---------------------------------------
 
 
 def test_unset_flags_are_not_passed_and_set_ones_are(fake_paddleocr: type[FakePipeline]) -> None:
@@ -631,107 +649,6 @@ def test_lang_and_detection_limit_per_request(fake_paddleocr: type[FakePipeline]
     assert limited.kwargs["text_det_limit_side_len"] == 1920
     assert limited.predict_calls[0][1]["text_det_limit_side_len"] == 1920
     assert "text_det_limit_side_len" not in fake_paddleocr.instances[0].kwargs
-
-
-class FakeVlBlock:
-    def __init__(self, label: str, content: str, bbox: list[int], title_level: int | None = None) -> None:
-        self.label, self.content, self.bbox = label, content, bbox
-        if title_level is not None:
-            self.title_level = title_level
-
-
-class FakeVl:
-    instances: ClassVar[list[FakeVl]] = []
-
-    def __init__(self, **kwargs: Any) -> None:
-        self.kwargs = kwargs
-        self.predict_kwargs: list[dict[str, Any]] = []
-        self.restructure_kwargs: list[dict[str, Any]] = []
-        FakeVl.instances.append(self)
-
-    def predict(self, path: str, **kwargs: Any) -> list[Any]:
-        self.predict_kwargs.append(kwargs)
-        return ["raw-page-1", "raw-page-2"]
-
-    def restructure_pages(self, results: list[Any], **kwargs: Any) -> list[Any]:
-        assert results == ["raw-page-1", "raw-page-2"]
-        self.restructure_kwargs.append(kwargs)
-        page_one = {
-            "page_index": 0, "width": [1224], "height": [1584],
-            "parsing_res_list": [
-                FakeVlBlock("doc_title", "Pump Manual", [1, 2, 3, 4], 0),
-                FakeVlBlock("paragraph_title", "Installation", [1, 2, 3, 4], 1),
-                FakeVlBlock("text", "Mount the pump.", [1, 2, 3, 4]),
-                FakeVlBlock("vision_footnote", "Photo: ACME", [1, 2, 3, 4]),
-            ],
-        }  # fmt: skip
-        page_two = {
-            "page_index": None, "width": 1224, "height": 1584,
-            "parsing_res_list": [FakeVlBlock("paragraph_title", "Specifications", [5, 6, 7, 8], 2)],
-        }  # fmt: skip
-        return [page_one, page_two]
-
-
-@pytest.fixture
-def fake_vl(monkeypatch: pytest.MonkeyPatch) -> type[FakeVl]:
-    FakeVl.instances = []
-    module = types.ModuleType("paddleocr")
-    module.PaddleOCRVL = FakeVl  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "paddleocr", module)
-    for name in ("VERSION", "BACKEND", "SERVER_URL", "API_MODEL", "API_KEY"):
-        monkeypatch.delenv(f"PADDLEOCR_VL_{name}", raising=False)
-    return FakeVl
-
-
-VL = {**OPTIONS, "pipeline": "vl"}
-
-
-def test_vl_pipeline_reads_levels_and_pages(fake_vl: type[FakeVl]) -> None:
-    pages = PaddleEngine()(b"%PDF", "m.pdf", {**VL, "tables": False, "orientation": True})
-    (vl,) = fake_vl.instances
-    # VL has no table or formula switches; the others go to the constructor and to predict.
-    assert vl.kwargs == {"use_chart_recognition": False, "use_seal_recognition": False,
-                         "use_doc_orientation_classify": True, "use_doc_unwarping": False}  # fmt: skip
-    assert vl.predict_kwargs == [vl.kwargs]
-    assert vl.restructure_kwargs == [{"merge_tables": True, "relevel_titles": True}]
-    assert [p["page"] for p in pages] == [1, 2] and pages[0]["width"] == 1224
-    assert [(b["label"], b["title_level"], b["order"]) for b in pages[0]["blocks"]][:2] == [
-        ("doc_title", 0, 1),
-        ("paragraph_title", 1, 2),
-    ]
-    ir = to_ir(pages, source_name="m.pdf")
-    assert [(b["type"], b.get("level")) for b in ir["blocks"] if b["type"] == "heading"] == [
-        ("heading", 1),
-        ("heading", 2),
-        ("heading", 3),
-    ]
-    assert [b["type"] for b in ir["blocks"]][-2:] == ["footnote", "heading"]
-
-
-def test_vl_settings_come_from_the_environment(fake_vl: type[FakeVl], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PADDLEOCR_VL_BACKEND", "vllm-server")
-    monkeypatch.setenv("PADDLEOCR_VL_SERVER_URL", "http://vllm:8118/v1")
-    monkeypatch.setenv("PADDLEOCR_VL_VERSION", "v1.5")
-    PaddleEngine()(b"x", "a.pdf", VL)
-    assert fake_vl.instances[0].kwargs["vl_rec_backend"] == "vllm-server"
-    assert fake_vl.instances[0].kwargs["vl_rec_server_url"] == "http://vllm:8118/v1"
-    assert fake_vl.instances[0].kwargs["pipeline_version"] == "v1.5"
-    assert service_version().endswith(".vl-v1.5.vl-vllm-server")  # the VL model and backend are part of the version
-
-
-def test_vl_pipelines_are_cached_and_start_failures_are_503(
-    fake_vl: type[FakeVl], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    engine = PaddleEngine()
-    engine(b"x", "a.pdf", VL)
-    engine(b"x", "b.pdf", {**VL, "tables": False})  # tables is not a VL flag: same pipeline
-    assert len(fake_vl.instances) == 1
-    engine(b"x", "c.pdf", {**VL, "charts": True})
-    assert len(fake_vl.instances) == 2
-    monkeypatch.setitem(sys.modules, "paddleocr", None)
-    with pytest.raises(ShimError) as err:
-        PaddleEngine()(b"x", "a.pdf", VL)
-    assert err.value.status == 503 and "PaddleOCR-VL" in err.value.message
 
 
 @pytest.mark.parametrize(

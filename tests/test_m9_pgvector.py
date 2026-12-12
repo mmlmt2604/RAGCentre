@@ -399,6 +399,9 @@ def _selective(s: PgvectorStore, forced: str, psycopg: Any) -> None:
         f"SELECT id FROM {table} WHERE (metadata->>'lang') = 'rare' ORDER BY embedding <-> '[0,0,0,0,0,0,0,0]' LIMIT 40"
     )
     with psycopg.connect(forced) as conn:
+        # Establish the short, non-iterative control independently of the server defaults.
+        conn.execute("SET LOCAL hnsw.iterative_scan = off")
+        conn.execute("SET LOCAL hnsw.ef_search = 10")
         plan = "\n".join(r[0] for r in conn.execute(f"EXPLAIN {plain}").fetchall())
         assert "Index Scan" in plan and "embedding_idx" in plan, plan
         assert len(conn.execute(plain).fetchall()) < 40  # the problem the iterative scan solves

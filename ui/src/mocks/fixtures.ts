@@ -73,15 +73,11 @@ export const providerTypes: ProviderType[] = [
     config_schema: obj({ schema: str("Schema", { default: "ragcentre" }), vector_type: str("Vector type", { default: "auto" }), hnsw_m: int("HNSW m") }), fingerprint_fields: ["vector_type", "hnsw_m"], secret_keys: ["dsn"],
     capabilities: { metrics: ["cosine", "l2", "dot"], max_batch: 500, multi_vector: false, native_hybrid: false, max_dim: 16000, consistency: "immediate", filter_exact: true, max_collections: null },
   },
+
   {
-    kind: "vector_store", type: "chroma", label: "Chroma", description: "Chroma server or persistent local client.",
-    config_schema: obj({ host: str("Host"), port: int("Port", { default: 8000 }), path: str("Local path instead of a server") }), fingerprint_fields: [], secret_keys: [],
+    kind: "vector_store", type: "http", label: "Vector-store service (HTTP)", description: "A service speaking ragcentre.vector_store/v1.",
+    config_schema: obj({ url: str("Server URL", { format: "uri" }) }, ["url"]), fingerprint_fields: [], secret_keys: ["api_key"],
     capabilities: { metrics: ["cosine", "l2", "dot"], max_batch: 1000, multi_vector: false, native_hybrid: false, max_dim: null, consistency: "immediate", filter_exact: true, max_collections: null },
-  },
-  {
-    kind: "vector_store", type: "pinecone", label: "Pinecone", description: "Managed serverless index; eventually consistent.",
-    config_schema: obj({ index_name: str("Index name"), prefix: str("Namespace prefix") }, ["index_name"]), fingerprint_fields: [], secret_keys: ["api_key"],
-    capabilities: { metrics: ["cosine", "l2", "dot"], max_batch: 1000, multi_vector: false, native_hybrid: false, max_dim: 20000, consistency: "eventual", filter_exact: false, max_collections: null },
   },
 ];
 

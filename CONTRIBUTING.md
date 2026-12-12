@@ -77,14 +77,12 @@ npm run e2e                  # Playwright against a real server; needs `npm run 
 **MCP package** (`packages/ragcentre-mcp/`) and **example shims** (`examples/*_shim/`) have their own
 `pyproject.toml` and tests. Run `uv run pytest` from inside the directory you changed.
 
-**Vector-store tests** for servers (pgvector, Chroma server, Qdrant server, Weaviate, Milvus, Pinecone
-Local and others) need real services. Those marked `integration` run against the containers in
-`tests/docker-compose.yml`; `.github/workflows/ci.yml` shows exactly which services and test files the
-`stores` job starts:
+**Vector-store tests** for Qdrant and pgvector use the services in `tests/docker-compose.yml`. Run
+the same contract checks as the CI stores job:
 
 ```sh
 docker compose -f tests/docker-compose.yml up -d --wait
-uv run pytest -m integration
+uv run --all-extras python scripts/verify_vector_databases.py
 docker compose -f tests/docker-compose.yml down
 ```
 

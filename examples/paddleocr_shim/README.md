@@ -78,7 +78,7 @@ The parse route's `options` are passed to the service. A typo in an option name 
 | `textline_orientation` | engine's | Correct upside-down or rotated text lines |
 | `region_detection` | engine's | Detect layout regions before working out reading order |
 | `heading_levels` | `false` | Rank section titles with PaddleX's own heading-level assignment. Off, every section title is level 2 and the document title (if PaddleOCR finds one) is level 1 |
-| `pipeline` | `structure_v3` | `structure_v3` (PP-StructureV3) or `vl` (PaddleOCR-VL, see below) |
+| `pipeline` | `structure_v3` | PP-StructureV3. |
 | `lang` | `PADDLEOCR_SHIM_LANG` | Language of the text models for this route, e.g. `en`, `ch`, `japan`, `korean` (PP-StructureV3 only) |
 | `text_det_limit_side_len` | engine's | Longest-side limit in pixels for text detection input (PP-StructureV3 only); raise it for dense pages |
 | `list_heuristic` | `false` | PaddleOCR has no list label, so a bullet comes out as a paragraph. With this on, a paragraph whose every line starts with a bullet (`•`, `-`, `*`...) or a number (`1.`, `2)`, `(3)`, `a)`) becomes one `list_item` per line. It is a guess; leave it off if your documents have numbered headings or paragraphs |
@@ -108,11 +108,14 @@ uv run ragcentre provider set-secret paddleocr api_key --env RAGCENTRE_PROVIDER_
 
 ## Versioning
 
-`/info` reports `0.1.0+paddleocr.<paddleocr version>`, with `.lang-<lang>` added when
+`/info` reports `0.2.0+paddleocr.<paddleocr version>`, with `.lang-<lang>` added when
 `PADDLEOCR_SHIM_LANG` is set. RAGCentre records that version when the provider is created and
 refuses to parse with a service reporting a different one (unless the provider's
 `on_version_drift` is `warn`). Upgrading PaddleOCR or changing the language therefore means creating
 a new provider and a new pipeline.
+
+Local PP-StructureV3 runs with oneDNN disabled to avoid a PaddlePaddle 3.3 CPU inference error.
+For a separate PaddleX server, configure acceleration on that server.
 
 ## How PaddleOCR output maps to the IR
 
@@ -128,31 +131,13 @@ Header and footer images and formula numbers are dropped.
 - **Lists.** PaddleOCR has no list label, so a bulleted line comes out as a paragraph.
 - **Line joins.** PaddleOCR joins the lines of a text block without a separator, so two adjacent
   lines can read "surface.Close the valve".
-- **Heading levels.** PP-StructureV3 does not assign them (PaddleOCR-VL does). The opt-in
+- **Heading levels.** PP-StructureV3 does not assign them by default. The opt-in
   `heading_levels` option applies PaddleX's assignment, which clusters titles by pixel height and
   numbering; on short documents the levels can look arbitrary.
 
 ## Licence
 
 PaddleOCR is Apache 2.0. Check the licence of each model it downloads before commercial use.
-
-## PaddleOCR-VL
-
-`pipeline: "vl"` runs PaddleOCR-VL, PaddleOCR's vision-language document parser. It reads tables and
-formulas itself (so `tables` and `formulas` do not apply), keeps reading order, and gives section
-titles their levels (`heading_levels` is always on). The pages come back merged across page breaks
-(`restructure_pages`). Unlike PP-StructureV3, it needs a GPU or a recognition server to be fast. The
-model is configured by environment, not per request, because it decides every document's output:
-
-| Variable | Meaning |
-|---|---|
-| `PADDLEOCR_VL_VERSION` | `v1`, `v1.5` or `v1.6` (PaddleOCR's default) |
-| `PADDLEOCR_VL_BACKEND` | `native` (run here), or `vllm-server`, `sglang-server`, `fastdeploy-server`, `mlx-vlm-server`, `llama-cpp-server` |
-| `PADDLEOCR_VL_SERVER_URL` | URL of the server, for the `*-server` backends |
-| `PADDLEOCR_VL_API_MODEL`, `PADDLEOCR_VL_API_KEY` | model name and key that server expects |
-
-The version and backend are part of `/info.version`, so changing them needs a new provider. This is
-a thin wrapper over PaddleOCR's own API; it is tested against a stand-in, not a live model.
 
 ## Using a PaddleX server you already run
 

@@ -33,14 +33,14 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 from fastapi import FastAPI
-from shimkit import ShimError, boolean, choice, file_extension, integer, parse_options, string
+from shimkit import Option, ShimError, boolean, file_extension, integer, parse_options, string
 from shimkit import create_app as create_shim_app
 
 from paddleocr_shim.convert import to_ir
-from paddleocr_shim.engine import SUPPORTED_EXTENSIONS, PaddleEngine, _vl_settings
+from paddleocr_shim.engine import SUPPORTED_EXTENSIONS, PaddleEngine
 from paddleocr_shim.remote import PaddleServingEngine
 
-SHIM_VERSION = "0.1.0"
+SHIM_VERSION = "0.2.0"
 NAME = "paddleocr-shim"
 MIME_TYPES = [
     "application/pdf",
@@ -50,7 +50,14 @@ MIME_TYPES = [
     "image/tiff",
     "image/webp",
 ]
+
+
 OPTIONS = [
+    Option(
+        "pipeline",
+        {"type": "string", "enum": ["structure_v3"], "default": "structure_v3", "description": "PP-StructureV3"},
+        "structure_v3",
+    ),
     boolean("tables", True, "Table recognition"),
     boolean("formulas", True, "Formula recognition"),
     boolean("charts", False, "Chart recognition"),
@@ -62,15 +69,7 @@ OPTIONS = [
     boolean(
         "heading_levels",
         False,
-        "Rank section titles with PaddleX's heading-level assignment (default: all level 2). "
-        "PaddleOCR-VL always does this",
-    ),
-    choice(
-        "pipeline",
-        ["structure_v3", "vl"],
-        "structure_v3",
-        "structure_v3 is PP-StructureV3; vl is PaddleOCR-VL, a vision-language model that also reads tables, "
-        "formulas and heading levels (set PADDLEOCR_VL_BACKEND and PADDLEOCR_VL_SERVER_URL to use a server you run)",
+        "Rank section titles with PaddleX's heading-level assignment (default: all level 2).",
     ),
     string(
         "lang",
@@ -92,7 +91,7 @@ OPTIONS = [
 ]
 
 # (content, filename, options) -> reduced pages (see convert.py)
-Engine = Callable[[bytes, str, dict[str, bool]], list[dict[str, Any]]]
+Engine = Callable[[bytes, str, dict[str, Any]], list[dict[str, Any]]]
 
 
 def _paddleocr_version() -> str:
@@ -109,8 +108,6 @@ def service_version(lang: str | None = None, remote: bool = False) -> str:
     if remote:
         return f"{SHIM_VERSION}+paddlex-serving.remote"
     suffix = f".lang-{lang}" if lang else ""
-    vl = _vl_settings()  # the PaddleOCR-VL model and backend decide VL output
-    suffix += "".join(f".vl-{vl[k]}" for k in ("pipeline_version", "vl_rec_backend") if k in vl)
     return f"{SHIM_VERSION}+paddleocr.{_paddleocr_version()}{suffix}"
 
 

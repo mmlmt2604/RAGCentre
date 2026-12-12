@@ -77,11 +77,9 @@ def test_store_doc_extras_exist_in_pyproject() -> None:
             assert d.extra in extras, f"{name}: extra {d.extra!r} is not in pyproject.toml"
 
 
-def test_table_has_one_row_per_store_and_flags_weaker_guarantees() -> None:
+def test_table_has_one_row_per_core_store() -> None:
     lines = [ln for ln in docs.markdown_table().splitlines() if ln.startswith("| `")]
-    assert [ln.split("`")[1] for ln in lines] == list(BUILTIN)
-    pinecone = next(ln for ln in lines if ln.startswith("| `pinecone`"))
-    assert "**no**" in pinecone and "**eventual**" in pinecone
+    assert [ln.split("`")[1] for ln in lines] == ["sqlite_vec", "qdrant", "pgvector", "http"]
     assert "**no**" not in next(ln for ln in lines if ln.startswith("| `qdrant`"))
 
 
@@ -106,7 +104,6 @@ def test_cli_store_list_plain_and_json() -> None:
     rows = json.loads(result.output)
     by_type = {r["type"]: r for r in rows}
     assert set(by_type) >= set(BUILTIN)
-    assert by_type["pinecone"]["exact_filters"] == "no" and by_type["pinecone"]["consistency"] == "eventual"
     assert by_type["sqlite_vec"]["install"] == "built in"
 
 

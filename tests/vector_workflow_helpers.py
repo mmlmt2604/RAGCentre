@@ -67,17 +67,6 @@ PROFILES = (
         endpoint_default="http://127.0.0.1:56333",
         endpoint_key="url",
     ),
-    Profile("chroma_local", "chroma", "chromadb", {"mode": "local", "path": "workflow-chroma"}),
-    Profile(
-        "chroma_http",
-        "chroma",
-        "chromadb",
-        {"mode": "http"},
-        "RAGCENTRE_TEST_CHROMA_URL",
-        "http://127.0.0.1:58000",
-        "host",
-    ),
-    Profile("lancedb_exact", "lancedb", "lancedb", {"uri": "workflow-lance", "ann_index_min_rows": None}),
     Profile(
         "pgvector_vector",
         "pgvector",
@@ -95,115 +84,6 @@ PROFILES = (
         "RAGCENTRE_TEST_PGVECTOR_DSN",
         "postgresql://ragcentre:ragcentre@127.0.0.1:54329/ragcentre",
         "dsn",
-    ),
-    Profile(
-        "redis_flat",
-        "redis",
-        "redis",
-        {"algorithm": "flat"},
-        "RAGCENTRE_TEST_REDIS_URL",
-        "redis://127.0.0.1:56379/0",
-        "url",
-    ),
-    Profile(
-        "redis_hnsw",
-        "redis",
-        "redis",
-        {"algorithm": "hnsw"},
-        "RAGCENTRE_TEST_REDIS_URL",
-        "redis://127.0.0.1:56379/0",
-        "url",
-    ),
-    Profile(
-        "weaviate_server",
-        "weaviate",
-        "weaviate",
-        {"grpc_port": 50051},
-        "RAGCENTRE_TEST_WEAVIATE_URL",
-        "http://127.0.0.1:58080",
-        "url",
-    ),
-    Profile(
-        "elasticsearch_hnsw",
-        "elasticsearch",
-        "elasticsearch",
-        {"index_options": "hnsw"},
-        "RAGCENTRE_TEST_ELASTICSEARCH_URL",
-        "http://127.0.0.1:59200",
-        "url",
-    ),
-    Profile(
-        "elasticsearch_int8",
-        "elasticsearch",
-        "elasticsearch",
-        {"index_options": "int8_hnsw"},
-        "RAGCENTRE_TEST_ELASTICSEARCH_URL",
-        "http://127.0.0.1:59200",
-        "url",
-    ),
-    Profile(
-        "opensearch_faiss",
-        "opensearch",
-        "opensearchpy",
-        {"engine": "faiss"},
-        "RAGCENTRE_TEST_OPENSEARCH_URL",
-        "http://127.0.0.1:59201",
-        "url",
-    ),
-    Profile(
-        "opensearch_lucene",
-        "opensearch",
-        "opensearchpy",
-        {"engine": "lucene"},
-        "RAGCENTRE_TEST_OPENSEARCH_URL",
-        "http://127.0.0.1:59201",
-        "url",
-    ),
-    Profile("milvus_lite", "milvus", "pymilvus", {"uri": "workflow-milvus.db", "index_type": "FLAT"}),
-    Profile(
-        "milvus_server_flat",
-        "milvus",
-        "pymilvus",
-        {"index_type": "FLAT"},
-        "RAGCENTRE_TEST_MILVUS_URI",
-        "http://127.0.0.1:59530",
-        "uri",
-    ),
-    Profile(
-        "milvus_server_hnsw",
-        "milvus",
-        "pymilvus",
-        {"index_type": "HNSW"},
-        "RAGCENTRE_TEST_MILVUS_URI",
-        "http://127.0.0.1:59530",
-        "uri",
-    ),
-    Profile(
-        "pinecone_local",
-        "pinecone",
-        "pinecone",
-        {},
-        "RAGCENTRE_TEST_PINECONE_URL",
-        "http://127.0.0.1:55080",
-        "controller_host",
-    ),
-    Profile(
-        "mongodb_exact",
-        "mongodb",
-        "pymongo",
-        {"exact": True},
-        "RAGCENTRE_TEST_MONGODB_URI",
-        "mongodb://127.0.0.1:57017/?directConnection=true",
-        "uri",
-    ),
-    Profile(
-        "mongodb_approximate",
-        "mongodb",
-        "pymongo",
-        {"exact": False},
-        "RAGCENTRE_TEST_MONGODB_URI",
-        "mongodb://127.0.0.1:57017/?directConnection=true",
-        "uri",
     ),
     Profile("http_service", "http", "httpx", {}, "RAGCENTRE_TEST_HTTP_STORE_URL", None, "url"),
 )
@@ -306,8 +186,6 @@ def sqlite_http_service(path: Path) -> Iterator[str]:
 def require_profile(profile: Profile) -> str | None:
     if importlib.util.find_spec(profile.module) is None:
         pytest.skip(f"{profile.id}: client {profile.module} is not installed")
-    if profile.id == "milvus_lite" and importlib.util.find_spec("milvus_lite") is None:
-        pytest.skip("milvus_lite: milvus-lite is not installed for this platform")
     if profile.endpoint_env is None:
         return None
     endpoint = os.environ.get(profile.endpoint_env, profile.endpoint_default)
@@ -316,7 +194,7 @@ def require_profile(profile: Profile) -> str | None:
     parts = urlsplit(endpoint)
     if parts.hostname not in {"localhost", "127.0.0.1", "::1"}:
         pytest.skip(f"{profile.id}: this suite is restricted to disposable loopback services")
-    port = parts.port or {"http": 80, "https": 443, "postgresql": 5432, "redis": 6379, "mongodb": 27017}[parts.scheme]
+    port = parts.port or {"http": 80, "https": 443, "postgresql": 5432}[parts.scheme]
     try:
         with socket.create_connection((parts.hostname, port), timeout=1):
             pass
@@ -494,45 +372,17 @@ def opened_workflow(profile: Profile, endpoint: str | None, ctx: AppContext, cli
     prefix = f"uw_{uuid.uuid4().hex[:10]}_"
     config = dict(profile.config)
     secrets: dict[str, str] = {}
-    pinecone_index: str | None = None
     provider: dict[str, Any] | None = None
     sentinel = "rc_sentinel_" + uuid.uuid4().hex[:12]
     if profile.adapter == "pgvector":
         config["schema"] = prefix.rstrip("_")
         secrets["dsn"] = str(endpoint)
-    elif profile.adapter == "mongodb":
-        config["database"] = prefix.rstrip("_")
-        config["prefix"] = prefix
-        secrets["uri"] = str(endpoint)
     else:
         if profile.adapter != "http":
             config["prefix"] = prefix
         if profile.endpoint_key and endpoint:
-            if profile.id == "chroma_http":
-                parts = urlsplit(endpoint)
-                config.update(host=parts.hostname, port=parts.port or 80, ssl=parts.scheme == "https")
-            else:
-                config[profile.endpoint_key] = endpoint
-    headers = {"Api-Key": "pinecone-local", "X-Pinecone-Api-Version": "2025-10"}
+            config[profile.endpoint_key] = endpoint
     try:
-        if profile.adapter == "pinecone":
-            pinecone_index = "uw-" + uuid.uuid4().hex[:12]
-            body(
-                httpx.post(
-                    f"{endpoint}/indexes",
-                    headers=headers,
-                    json={
-                        "name": pinecone_index,
-                        "dimension": DIM,
-                        "metric": "cosine",
-                        "spec": {"serverless": {"cloud": "aws", "region": "us-east-1"}},
-                    },
-                    timeout=30,
-                ),
-                201,
-            )
-            config["index_name"] = pinecone_index
-            secrets["api_key"] = "pinecone-local"
         provider = create_store(client, profile.adapter, "workflow-store", config)
         for key, value in secrets.items():
             body(client.put(f"/v1/providers/{provider['id']}/secrets/{key}", json={"value": value}))
@@ -560,7 +410,7 @@ def opened_workflow(profile: Profile, endpoint: str | None, ctx: AppContext, cli
     finally:
         ctx.close_workers()
         ctx.providers.close()
-        if provider is not None and profile.adapter not in {"pgvector", "mongodb"}:
+        if provider is not None and profile.adapter != "pgvector":
             from ragcentre.stores.registry import vector_store_types
 
             spec = vector_store_types()[profile.adapter]
@@ -582,11 +432,3 @@ def opened_workflow(profile: Profile, endpoint: str | None, ctx: AppContext, cli
 
             with psycopg.connect(str(endpoint), autocommit=True) as connection:
                 connection.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(config["schema"])))
-        if profile.adapter == "mongodb" and provider is not None:
-            import pymongo
-
-            with pymongo.MongoClient(str(endpoint), serverSelectionTimeoutMS=3000) as mongo:
-                mongo.drop_database(config["database"])
-        if pinecone_index is not None:
-            reply = httpx.delete(f"{endpoint}/indexes/{pinecone_index}", headers=headers, timeout=30)
-            assert reply.status_code in (200, 202, 204, 404), reply.text

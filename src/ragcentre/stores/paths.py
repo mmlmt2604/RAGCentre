@@ -24,18 +24,10 @@ def store_path(data_dir: Path, configured: str | None, default: str) -> Path:
 
 
 def validate_store_path(data_dir: Path, type_: str, config: dict[str, object]) -> None:
-    if type_ == "sqlite_vec" or (type_ == "chroma" and config.get("mode") == "local"):
+    if type_ == "sqlite_vec":
         path = config.get("path")
-        store_path(
-            data_dir, path if isinstance(path, str) else None, "vectors.db" if type_ == "sqlite_vec" else "chroma"
-        )
+        store_path(data_dir, path if isinstance(path, str) else None, "vectors.db")
     elif type_ == "qdrant":
         path = config.get("path")
         if isinstance(path, str) and path != ":memory:":
             store_path(data_dir, path, "qdrant")
-    elif type_ in {"lancedb", "milvus"}:
-        uri = config.get("uri")
-        if isinstance(uri, str) and "://" not in uri:
-            store_path(data_dir, uri, "lancedb")
-        if isinstance(uri, str) and uri.lower().startswith(("file:", "local:")):
-            raise ValidationFailed("Local store URIs must use a relative path.")

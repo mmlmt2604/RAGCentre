@@ -6,6 +6,7 @@ import json
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from ragcentre.chunking.base import embedded_text
@@ -75,6 +76,11 @@ def _embedder_provider_id(ctx: AppContext, index_fp: str) -> str:
     return str(embed_node["resolved"]["runtime"]["provider_id"])
 
 
+def _collection_info(ctx: AppContext, index: Any) -> Any:
+    with ctx.providers.lease(index["provider_id"]) as store:
+        return store.collection_info(index["physical_name"])
+
+
 def _mismatch_guard(
     ctx: AppContext, pipeline: dict[str, Any], resolved: dict[str, Any], allow_partial: bool, status_fn: Any
 ) -> tuple[list[dict[str, Any]], bool]:
@@ -89,13 +95,12 @@ def _mismatch_guard(
         if source["kind"] == "index_vector":
             if index["dim"] is None:
                 raise GuardError(f"Index {source['index']} has not been built yet.", code=ErrorCode.INDEX_NOT_BUILT)
-            with ctx.providers.lease(index["provider_id"]) as store:
-                info = store.collection_info(index["physical_name"])
-                if info is None or info.dim != int(index["dim"]) or info.metric != index["metric"]:
-                    raise GuardError(
-                        f"Index {index['physical_name']} no longer matches the pipeline's recorded configuration.",
-                        code=ErrorCode.INDEX_MISMATCH,
-                    )
+            info = _provider_call(ctx, index["provider_id"], partial(_collection_info, ctx, index))
+            if info is None or info.dim != int(index["dim"]) or info.metric != index["metric"]:
+                raise GuardError(
+                    f"Index {index['physical_name']} no longer matches the pipeline's recorded configuration.",
+                    code=ErrorCode.INDEX_MISMATCH,
+                )
     health = status_fn(pipeline["id"])
     if not allow_partial and health.status != "ready":
         raise GuardError(

@@ -493,7 +493,7 @@ function Chain({
     { id: "parse", label: "Parse", step: 1, value: names.parser ? <>{names.text} <span className="wl-node__plus">+</span> {names.parser}</> : names.text },
     { id: "chunk", label: "Chunk", value: "recursive · 1000 chars" },
     { id: "embed", label: "Embed", step: 2, value: c.embedder.mode === "openai" && !c.embedder.model.trim() ? "model not set yet" : names.embedder },
-    { id: "vec", label: "Vector index", step: 3, value: (c.store.mode === "qdrant" && !c.store.url.trim()) || (c.store.mode === "chroma" && !c.store.host.trim()) ? "address not set yet" : names.store },
+    { id: "vec", label: "Vector index", step: 3, value: c.store.mode === "qdrant" && !c.store.url.trim() ? "address not set yet" : names.store },
     { id: "fts", label: "Keyword index", value: dense ? "not used" : "SQLite FTS5" },
   ];
   return (
@@ -793,28 +793,8 @@ function StoreStep({ c, set, errors, providers }: StepProps & { providers: Provi
         >
           A Qdrant server you run.
         </Option>
-        <Option
-          name="store"
-          checked={s.mode === "chroma"}
-          onSelect={() => set({ store: { mode: "chroma", host: "", port: "8000" } })}
-          title="Chroma"
-          more={
-            s.mode === "chroma" ? (
-              <div className="wl-fields wl-fields--host">
-                <Field label="Host" error={errors.storeHost}>
-                  {(a11y) => <TextInput {...a11y} mono value={s.host} onChange={(e) => set({ store: { ...s, host: e.target.value } })} placeholder="chroma" autoFocus />}
-                </Field>
-                <Field label="Port" error={errors.storePort}>
-                  {(a11y) => <TextInput {...a11y} mono inputMode="numeric" value={s.port} onChange={(e) => set({ store: { ...s, port: e.target.value } })} />}
-                </Field>
-              </div>
-            ) : null
-          }
-        >
-          A Chroma server you run.
-        </Option>
       </div>
-      <p className="wl-note">PostgreSQL (pgvector) and Pinecone need a secret first. Add them from Providers, then clone this pipeline onto them.</p>
+      <p className="wl-note">Add PostgreSQL (pgvector) from Providers and set its DSN secret before using it in a pipeline.</p>
     </>
   );
 }

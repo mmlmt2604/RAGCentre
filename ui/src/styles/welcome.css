@@ -424,9 +424,6 @@
   display: grid;
   gap: var(--space-5);
 }
-.wl-fields--host {
-  grid-template-columns: minmax(0, 1fr) 96px;
-}
 .wl-fields--names {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }

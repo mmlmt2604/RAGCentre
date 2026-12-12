@@ -2,8 +2,7 @@
 
 ``ragcentre store list --markdown`` prints it; ``tests/test_v7_store_docs.py`` fails when the README
 differs from it. Capabilities come from each type's registry entry, so they are the type's best case;
-an instance can report less (``http`` reads its capabilities from ``/info``, Pinecone's depend on the
-index, Chroma Cloud accepts 300 records per write). The per-type extra, config example and example
+an instance can report less. HTTP reads its capabilities from ``/info``. The per-type extra, config example and example
 file below are maintained by hand, and the tests check that every built-in type has an entry, that
 each config example validates against the type's ``config_model``, and that each extra exists.
 """
@@ -33,17 +32,6 @@ STORE_DOCS: dict[str, StoreDoc] = {
     "sqlite_vec": StoreDoc(None, {"prefix": "staging_"}, "sqlite-vec-prefixed.yaml"),
     "qdrant": StoreDoc("qdrant", {"url": "https://HOST:6333", "quantization": "scalar"}, "qdrant-cloud.yaml"),
     "pgvector": StoreDoc("pgvector", {"vector_type": "halfvec", "hnsw_m": 16}, "pgvector-halfvec.yaml"),
-    "chroma": StoreDoc("chroma", {"mode": "http", "host": "localhost", "port": 8000}, "chroma-http.yaml"),
-    "lancedb": StoreDoc("lancedb", {"uri": "lancedb", "index_type": "IVF_FLAT"}, "lancedb-local.yaml"),
-    "redis": StoreDoc("redis", {"url": "redis://localhost:6379/0", "algorithm": "hnsw"}, "redis-hnsw.yaml"),
-    "weaviate": StoreDoc("weaviate", {"url": "http://localhost:8080"}, "weaviate.yaml"),
-    "elasticsearch": StoreDoc(
-        "elasticsearch", {"url": "https://localhost:9200", "index_options": "hnsw"}, "elasticsearch.yaml"
-    ),
-    "opensearch": StoreDoc("opensearch", {"url": "https://localhost:9200", "engine": "faiss"}, "opensearch.yaml"),
-    "milvus": StoreDoc("milvus", {"uri": "milvus.db", "index_type": "FLAT"}, "milvus-lite.yaml"),
-    "pinecone": StoreDoc("pinecone", {"index_name": "ragcentre"}, "pinecone.yaml"),
-    "mongodb": StoreDoc("mongodb", {"database": "ragcentre", "exact": False}, "mongodb-atlas.yaml"),
     "http": StoreDoc(
         None, {"url": "http://127.0.0.1:8702"}, "http-vector-store.yaml", doc="docs/protocols/vector-store-v1.md"
     ),
@@ -51,10 +39,7 @@ STORE_DOCS: dict[str, StoreDoc] = {
 
 FOOTNOTE = (
     "The guarantees are each type's best case. An instance can report less: `http` reads them from the "
-    "service's `/info`, Pinecone's depend on the index, Chroma Cloud takes 300 records per write, "
-    "LanceDB Cloud (`db://`) is eventually consistent without exact filters, and MongoDB with `exact: true` "
-    "filters exactly. "
-    "`ragcentre store check` shows what a live store gives. "
+    "service's `/info`. `ragcentre store check` shows what a live store gives. "
     "Filters are exact when a filtered search returns `k` matches whenever `k` exist; "
     "“eventual” consistency means a write may not be searchable at once."
 )

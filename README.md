@@ -70,11 +70,6 @@ concepts, CLI and UI — you change a config value, not your code.
 | [Docling](examples/docling_shim/) | PDFs and Office documents with layout and table extraction |
 | [MinerU](examples/mineru_shim/) | High-quality PDF parsing, academic and technical documents |
 | [PaddleOCR](examples/paddleocr_shim/) | OCR for scanned documents and images, 80+ languages |
-| [PaddleOCR-VL](examples/paddleocr_vl_shim/) | Vision-language OCR for complex, mixed-content pages |
-| [Surya](examples/surya_shim/) | Multilingual OCR across 90+ languages |
-| [EasyOCR](examples/easyocr_shim/) | Text-line OCR grouped into paragraphs, many languages |
-| [docTR](examples/doctr_shim/) | Text-line OCR (Latin scripts work best) |
-| [Tesseract](examples/providers/tesseract-parser.yaml) | Classic OCR for images (PNG, JPEG, TIFF, BMP, WebP) |
 | _Your own_ | Any service speaking the [parser protocol](docs/protocols/parser-v1.md) |
 
 Each shim can run its engine in-process or call a server you already run, takes typed options, and
@@ -101,23 +96,13 @@ never written into a provider file.
 | `sqlite_vec` | built in | cosine, l2 | yes | immediate | none known | 1,000 | `{"prefix": "staging_"}` | [example](examples/providers/sqlite-vec-prefixed.yaml) |
 | `qdrant` | `ragcentre[qdrant]` | cosine, dot, l2 | yes | immediate | none known | 256 | `{"url": "https://HOST:6333", "quantization": "scalar"}` | [example](examples/providers/qdrant-cloud.yaml) |
 | `pgvector` | `ragcentre[pgvector]` | cosine, dot, l2 | yes | immediate | 16,000 | 500 | `{"vector_type": "halfvec", "hnsw_m": 16}` | [example](examples/providers/pgvector-halfvec.yaml) |
-| `chroma` | `ragcentre[chroma]` | cosine, dot, l2 | yes | immediate | none known | 1,000 | `{"mode": "http", "host": "localhost", "port": 8000}` | [example](examples/providers/chroma-http.yaml) |
-| `lancedb` | `ragcentre[lancedb]` | cosine, dot, l2 | yes | immediate | none known | 1,000 | `{"uri": "lancedb", "index_type": "IVF_FLAT"}` | [example](examples/providers/lancedb-local.yaml) |
-| `redis` | `ragcentre[redis]` | cosine, dot, l2 | yes | immediate | none known | 256 | `{"url": "redis://localhost:6379/0", "algorithm": "hnsw"}` | [example](examples/providers/redis-hnsw.yaml) |
-| `weaviate` | `ragcentre[weaviate]` | cosine, dot, l2 | yes | immediate | 65,535 | 256 | `{"url": "http://localhost:8080"}` | [example](examples/providers/weaviate.yaml) |
-| `elasticsearch` | `ragcentre[elasticsearch]` | cosine, dot, l2 | yes | immediate | 4,096 | 500 | `{"url": "https://localhost:9200", "index_options": "hnsw"}` | [example](examples/providers/elasticsearch.yaml) |
-| `opensearch` | `ragcentre[opensearch]` | cosine, dot, l2 | yes | immediate | 16,000 | 500 | `{"url": "https://localhost:9200", "engine": "faiss"}` | [example](examples/providers/opensearch.yaml) |
-| `milvus` | `ragcentre[milvus]` | cosine, dot, l2 | yes | immediate | 32,768 | 256 | `{"uri": "milvus.db", "index_type": "FLAT"}` | [example](examples/providers/milvus-lite.yaml) |
-| `pinecone` | `ragcentre[pinecone]` | cosine, dot, l2 | **no** | **eventual** | 20,000 | 1,000 | `{"index_name": "ragcentre"}` | [example](examples/providers/pinecone.yaml) |
-| `mongodb` | `ragcentre[mongodb]` | cosine, l2 | **no** | **eventual** | 8,192 | 500 | `{"database": "ragcentre", "exact": false}` | [example](examples/providers/mongodb-atlas.yaml) |
 | `http` | built in | cosine, dot, l2 | yes | immediate | none known | 1,000 | `{"url": "http://127.0.0.1:8702"}` | [example](examples/providers/http-vector-store.yaml), [protocol](docs/protocols/vector-store-v1.md) |
 
-The guarantees are each type's best case. An instance can report less: `http` reads them from the service's `/info`, Pinecone's depend on the index, Chroma Cloud takes 300 records per write, LanceDB Cloud (`db://`) is eventually consistent without exact filters, and MongoDB with `exact: true` filters exactly. `ragcentre store check` shows what a live store gives. Filters are exact when a filtered search returns `k` matches whenever `k` exist; “eventual” consistency means a write may not be searchable at once.
+The guarantees are each type's best case. An instance can report less: `http` reads them from the service's `/info`. `ragcentre store check` shows what a live store gives. Filters are exact when a filtered search returns `k` matches whenever `k` exist; “eventual” consistency means a write may not be searchable at once.
 <!-- vector-stores:end -->
 
 Not your database? Bring your own over the [`vector-store/v1`](docs/protocols/vector-store-v1.md) HTTP
-protocol, or write an [adapter](docs/protocols/vector-store-adapter-guide.md). Deployment notes for the
-managed stores live in [docs/vector-database-integrations.md](docs/vector-database-integrations.md).
+protocol, or write an [adapter](docs/protocols/vector-store-adapter-guide.md).
 
 ### Rerankers
 
@@ -205,11 +190,10 @@ failure semantics.
 ## Documentation
 
 - [Quickstart](examples/quickstart.md) — two pipelines, a query and an evaluation, no API keys.
-- [Vector database integrations](docs/vector-database-integrations.md) — Milvus, Weaviate and Pinecone.
 - [Writing your own services](docs/reference.md#writing-your-own-services) — parser, chunker, embedder,
   reranker and vector-store protocols.
 - [Reference](docs/reference.md) — account setup, OCR detection, settings, command line and security
-  upgrade notes, in full.
+  notes, in full.
 
 ## Contributing
 

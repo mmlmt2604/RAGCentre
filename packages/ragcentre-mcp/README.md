@@ -4,7 +4,7 @@ A read-only [MCP](https://modelcontextprotocol.io) server that lets agents searc
 Claude Code, Claude Desktop, Cursor, the OpenAI Responses API, or any other MCP client.
 
 It is a client of RAGCentre's HTTP API and does not depend on the `ragcentre` package, so the machine running
-the agent does not need the server's dependencies. It needs RAGCentre 0.0.4 or later and refuses to start
+the agent does not need the server's dependencies. It needs RAGCentre 0.0.1 or later and refuses to start
 against an older server.
 
 ## Tools

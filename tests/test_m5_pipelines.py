@@ -70,6 +70,34 @@ def _runs(ctx: AppContext, corpus_id: str) -> list[dict[str, Any]]:
     return [dict(r) for r in ctx.db.all("SELECT * FROM node_runs WHERE corpus_id = ? ORDER BY node_fp", (corpus_id,))]
 
 
+def test_pipeline_rejects_saved_provider_whose_adapter_is_missing(ctx: AppContext, client: TestClient) -> None:
+    _add_providers(ctx)
+    corpus_id = _corpus(ctx)
+    retired = ctx.providers.create("legacy-store", "vector_store", "sqlite_vec", {})
+    # Simulate a provider row left by an installation with an adapter that is no longer available.
+    ctx.db.execute("UPDATE providers SET type = ? WHERE id = ?", ("legacy-adapter", retired.id))
+    endpoint = f"/v1/corpora/{corpus_id}/pipelines"
+    config = _base_pipeline()
+    config["nodes"][3]["provider"] = retired.name
+
+    preview = client.post(endpoint, params={"dry_run": "true"}, json=config)
+    assert preview.status_code == 200
+    assert not preview.json()["valid"]
+    problem = preview.json()["problems"][0]
+    assert problem["path"] == "nodes[3].provider"
+    assert retired.id in problem["message"]
+    assert "legacy-adapter" in problem["message"]
+
+    rejected = client.post(endpoint, json=config)
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "invalid_pipeline"
+    assert client.get(endpoint).json()["items"] == []
+    assert client.get(f"/v1/providers/{retired.id}").status_code == 200
+
+    replacement = client.post(endpoint, json=_base_pipeline())
+    assert replacement.status_code == 201, replacement.text
+
+
 def _complete(ctx: AppContext, corpus_id: str, doc_id: str | None = None) -> None:
     sql = "UPDATE node_runs SET status = 'succeeded' WHERE corpus_id = ?"
     args: list[Any] = [corpus_id]
