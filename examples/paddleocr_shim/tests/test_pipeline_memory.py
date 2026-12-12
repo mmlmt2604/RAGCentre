@@ -21,18 +21,13 @@ def test_strategy_switch_releases_previous_pipeline_before_loading(monkeypatch):
         def predict(self, path, **kwargs):
             return []
 
-        def restructure_pages(self, results, **kwargs):
-            return results
-
     module = types.ModuleType("paddleocr")
     module.PPStructureV3 = Pipeline
-    module.PaddleOCRVL = Pipeline
     monkeypatch.setitem(sys.modules, "paddleocr", module)
     engine = PaddleEngine()
     assert engine(b"x", "a.pdf", {"tables": True}) == []
     assert engine(b"x", "a.pdf", {"tables": True}) == []
     assert len(constructions) == 1
     assert engine(b"x", "a.pdf", {"tables": False}) == []
-    assert engine(b"x", "a.pdf", {"pipeline": "vl"}) == []
     assert engine(b"x", "a.pdf", {"tables": True}) == []
-    assert len(constructions) == 4
+    assert len(constructions) == 3

@@ -1,7 +1,7 @@
 """Opt-in ingestion and strategy loop against a real HTTP OCR service.
 
-OCR_LIVE_WORKFLOW_URL=http://127.0.0.1:18710 uv run pytest tests/ocr_live/test_user_workflow_live.py -q
-Defaults target Tesseract's language option. Set OCR_LIVE_WORKFLOW_OPTIONS and
+OCR_LIVE_WORKFLOW_URL=http://127.0.0.1:8701 uv run pytest tests/ocr_live/test_user_workflow_live.py -q
+Defaults target Docling's full-page OCR option. Set OCR_LIVE_WORKFLOW_OPTIONS and
 OCR_LIVE_WORKFLOW_CHANGED_OPTIONS to JSON objects for another engine.
 """
 
@@ -26,8 +26,8 @@ pytestmark = pytest.mark.skipif(not URL, reason="set OCR_LIVE_WORKFLOW_URL to a 
 
 
 def test_real_image_ingestion_query_and_strategy_cache(tmp_path):
-    options = json.loads(os.environ.get("OCR_LIVE_WORKFLOW_OPTIONS", '{"lang":"eng"}'))
-    changed_options = json.loads(os.environ.get("OCR_LIVE_WORKFLOW_CHANGED_OPTIONS", '{"lang":"eng+osd"}'))
+    options = json.loads(os.environ.get("OCR_LIVE_WORKFLOW_OPTIONS", '{"force_full_page_ocr":false}'))
+    changed_options = json.loads(os.environ.get("OCR_LIVE_WORKFLOW_CHANGED_OPTIONS", '{"force_full_page_ocr":true}'))
     assert options != changed_options, "the strategy loop needs two different option sets"
     sent: list[bytes] = []
 

@@ -201,6 +201,14 @@ class _Resolver:
         if row.kind != kind:
             self.problem(node_id, path, f'"{name}" is {_a(row.kind.replace("_", " "))}, not {_a(label)}.')
             return None
+        if get_type(row.kind, row.type) is None:
+            self.problem(
+                node_id,
+                path,
+                f'Provider "{row.name}" ({row.id}) uses type {row.type!r}, which is not installed. '
+                f"Install its adapter or select another {label} provider.",
+            )
+            return None
         return row
 
     # rules 1-4

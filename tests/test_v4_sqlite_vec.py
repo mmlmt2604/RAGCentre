@@ -106,7 +106,7 @@ def test_factory_passes_prefix(tmp_path: Path) -> None:
 
 
 def test_prefix_is_not_an_immutable_field() -> None:
-    # Consistent with qdrant and chroma: prefix is a connection-level field, not an index option.
+    # Consistent with Qdrant: prefix is a connection-level field, not an index option.
     assert vector_store_types()["sqlite_vec"].immutable_fields == ()
 
 

@@ -1,6 +1,6 @@
 [project]
 name = "ragcentre"
-version = "0.0.4"
+version = "0.0.1"
 description = "A small self-hosted retrieval service for building, comparing and evaluating RAG pipelines."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,33 +31,6 @@ pgvector = [
     "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
 ]
-chroma = [
-    "chromadb>=1.5.9",
-]
-lancedb = [
-    "lancedb>=0.41.0",
-]
-redis = [
-    "redis>=8.1.0",
-]
-weaviate = [
-    "weaviate-client>=4.24.1",
-]
-elasticsearch = [
-    "elasticsearch>=8.19.3",
-]
-opensearch = [
-    "opensearch-py>=2.8.0",
-]
-milvus = [
-    "pymilvus[milvus-lite]>=3.0.3",
-]
-pinecone = [
-    "pinecone>=10.3.0,<11",
-]
-mongodb = [
-    "pymongo>=4.20.1",
-]
 
 [project.entry-points."ragcentre.provider_types"]
 parser_builtin_text = "ragcentre.providers.parsers.builtin_text:SPEC"
@@ -79,15 +52,6 @@ http = "ragcentre.chunking.http:HttpStrategy"
 sqlite_vec = "ragcentre.stores.sqlite_vec:STORE_TYPE"
 qdrant = "ragcentre.stores.qdrant:STORE_TYPE"
 pgvector = "ragcentre.stores.pgvector:STORE_TYPE"
-chroma = "ragcentre.stores.chroma:STORE_TYPE"
-lancedb = "ragcentre.stores.lancedb:STORE_TYPE"
-redis = "ragcentre.stores.redis:STORE_TYPE"
-weaviate = "ragcentre.stores.weaviate:STORE_TYPE"
-elasticsearch = "ragcentre.stores.elasticsearch:STORE_TYPE"
-opensearch = "ragcentre.stores.opensearch:STORE_TYPE"
-milvus = "ragcentre.stores.milvus:STORE_TYPE"
-pinecone = "ragcentre.stores.pinecone:STORE_TYPE"
-mongodb = "ragcentre.stores.mongodb:STORE_TYPE"
 
 [build-system]
 requires = ["hatchling"]
@@ -121,7 +85,7 @@ warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
 # Optional clients may be absent in the backend CI job; installed clients are still checked.
-module = ["sqlite_vec", "sqlite_vec.*", "redis", "redis.*", "pinecone", "pinecone.*"]
+module = ["sqlite_vec", "sqlite_vec.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -134,8 +98,6 @@ markers = [
 filterwarnings = [
     "error::pytest.PytestUnraisableExceptionWarning",
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
-    # chromadb reads back a collection created with embedding_function=None as a "legacy" config.
-    "ignore:legacy embedding function config:DeprecationWarning",
 ]
 
 [dependency-groups]

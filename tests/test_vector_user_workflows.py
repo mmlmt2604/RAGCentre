@@ -187,25 +187,10 @@ def test_vector_document_lifecycle(workflow: Workflow) -> None:
 MUTABLE = {
     "qdrant": {"hnsw_ef": 77},
     "pgvector": {"ef_search": 77, "max_scan_tuples": 12345},
-    "chroma": {"ef_search": 77},
-    "lancedb": {"nprobes": 3},
-    "redis": {"ef_runtime": 77},
-    "weaviate": {"hnsw_ef": 77},
-    "elasticsearch": {"num_candidates_factor": 17},
-    "opensearch": {"num_candidates_factor": 17},
-    "milvus": {"hnsw_ef": 77},
-    "mongodb": {"exact": False, "num_candidates_factor": 17},
 }
 IMMUTABLE = {
     "qdrant": {"hnsw_m": 24, "hnsw_ef_construction": 123, "quantization": "scalar"},
     "pgvector": {"vector_type": "halfvec", "hnsw_m": 24, "hnsw_ef_construction": 123},
-    "chroma": {"hnsw_max_neighbors": 24, "hnsw_ef_construction": 123},
-    "lancedb": {"ann_index_min_rows": 256, "index_type": "IVF_SQ"},
-    "redis": {"algorithm": "hnsw"},
-    "weaviate": {"hnsw_max_connections": 24, "hnsw_ef_construction": 123},
-    "elasticsearch": {"index_options": "int8_hnsw"},
-    "opensearch": {"engine": "lucene"},
-    "milvus": {"index_type": "HNSW", "hnsw_m": 24, "hnsw_ef_construction": 123},
 }
 
 
@@ -213,31 +198,15 @@ def observe_search(w: Workflow, monkeypatch: pytest.MonkeyPatch) -> list[tuple[A
     store = w.ctx.providers.store(w.provider["id"])
     adapter = w.profile.adapter
     calls: list[tuple[Any, Any]] = []
-    if adapter in {"qdrant", "redis", "elasticsearch", "opensearch", "milvus"}:
+    if adapter == "qdrant":
         client = store._client
-        method = {
-            "qdrant": "query_points",
-            "redis": "execute_command",
-            "elasticsearch": "search",
-            "opensearch": "search",
-            "milvus": "search",
-        }[adapter]
-        original = getattr(client, method)
+        original = client.query_points
 
         def observed(*args: Any, **kwargs: Any) -> Any:
             calls.append((args, kwargs))
             return original(*args, **kwargs)
 
-        monkeypatch.setattr(client, method, observed)
-    elif adapter == "mongodb":
-        collection_type = type(store._db["unused_observer"])
-        original = collection_type.aggregate
-
-        def aggregate(self: Any, *args: Any, **kwargs: Any) -> Any:
-            calls.append((args, kwargs))
-            return original(self, *args, **kwargs)
-
-        monkeypatch.setattr(collection_type, "aggregate", aggregate)
+        monkeypatch.setattr(client, "query_points", observed)
     elif adapter == "pgvector":
         import psycopg
 
@@ -252,56 +221,16 @@ def observe_search(w: Workflow, monkeypatch: pytest.MonkeyPatch) -> list[tuple[A
     return calls
 
 
-def assert_effective_search(w: Workflow, pipeline: str, calls: list[tuple[Any, Any]], edits: dict[str, Any]) -> None:
-    store = w.ctx.providers.store(w.provider["id"])
+def assert_effective_search(w: Workflow, calls: list[tuple[Any, Any]], edits: dict[str, Any]) -> None:
     adapter = w.profile.adapter
-    name = w.index(pipeline)["physical_name"]
     if adapter == "qdrant":
         assert any(
             kwargs.get("search_params") is not None and kwargs["search_params"].hnsw_ef == 77 for _, kwargs in calls
         ), calls
-    elif adapter == "chroma":
-        native = store._client.get_collection(w.prefix + name)
-        assert native.configuration["hnsw"]["ef_search"] == 77
-    elif adapter == "weaviate":
-        from ragcentre.stores.weaviate import physical_name
-
-        config = store._client.collections.get(physical_name(w.prefix, name)).config.get()
-        assert config.vector_config["default"].vector_index_config.ef == 77
-    elif adapter == "redis":
-        assert any("EF" in args and args[args.index("EF") + 1] == 77 for args, _ in calls), calls
     elif adapter == "pgvector":
         statements = [sql for sql, _ in calls]
         for field, value in edits.items():
             assert f"SET LOCAL hnsw.{field} = {value}" in statements, statements
-    elif adapter == "elasticsearch":
-        assert any(kwargs.get("knn", {}).get("num_candidates") == 170 for _, kwargs in calls), calls
-    elif adapter == "opensearch":
-        assert any(
-            kwargs.get("body", {})
-            .get("query", {})
-            .get("knn", {})
-            .get("_rc_vector", {})
-            .get("method_parameters", {})
-            .get("ef_search")
-            == 170
-            for _, kwargs in calls
-        ), calls
-    elif adapter == "milvus":
-        assert any(kwargs.get("search_params", {}).get("params", {}).get("ef") == 77 for _, kwargs in calls), calls
-    elif adapter == "mongodb":
-        searches = [
-            stage["$vectorSearch"]
-            for args, _ in calls
-            if args
-            for stage in args[0]
-            if stage.get("$vectorSearch", {}).get("limit") == 10
-        ]
-        assert searches, calls
-        if edits["exact"]:
-            assert all(search.get("exact") is True and "numCandidates" not in search for search in searches), searches
-        else:
-            assert all(search.get("numCandidates") == 170 for search in searches), searches
 
 
 @pytest.mark.parametrize("profile", PROFILES, ids=lambda p: p.id)
@@ -322,30 +251,12 @@ def test_provider_strategy_edits_reach_real_store(
     provider = body(w.client.get(f"/v1/providers/{w.provider['id']}"))
     immutable = IMMUTABLE.get(w.profile.adapter, {})
     for key, alternate in immutable.items():
-        if provider["config"][key] == alternate:
-            alternate = {
-                "vector_type": "vector",
-                "algorithm": "flat",
-                "index_options": "hnsw",
-                "engine": "faiss",
-                "index_type": "FLAT",
-            }.get(key, alternate)
+        if key == "vector_type" and provider["config"][key] == alternate:
+            alternate = "vector"
         response = w.client.patch(f"/v1/providers/{provider['id']}", json={"config": {key: alternate}})
         assert response.status_code == 409, (key, response.text)
         assert response.json()["error"]["code"] == "immutable_field", response.text
     edits = dict(MUTABLE.get(w.profile.adapter, {}))
-    if w.profile.adapter == "redis" and provider["config"]["algorithm"] == "flat":
-        response = w.client.patch(f"/v1/providers/{provider['id']}", json={"config": edits})
-        assert response.status_code == 422, response.text
-        edits = {}
-    if w.profile.adapter == "milvus" and provider["config"]["index_type"] == "FLAT":
-        edits = {}
-        record_property("strategy_limitation", "FLAT has no HNSW search effort")
-    if w.profile.adapter == "opensearch" and provider["config"]["engine"] == "lucene":
-        edits = {}
-        record_property("strategy_limitation", "Lucene search effort is not exposed by this adapter")
-    if w.profile.adapter == "mongodb":
-        edits["exact"] = not provider["config"]["exact"]
     if w.profile.id == "qdrant_embedded":
         record_property("strategy_limitation", "Embedded Qdrant is exact; hnsw_ef is transmitted but has no effect")
     if edits:
@@ -361,9 +272,7 @@ def test_provider_strategy_edits_reach_real_store(
         with monkeypatch.context() as observer:
             calls = observe_search(w, observer)
             visible()
-            assert_effective_search(w, pipeline, calls, edits)
-        if w.profile.adapter == "lancedb":
-            record_property("strategy_limitation", "nprobes is unused below the ANN threshold; this profile is exact")
+            assert_effective_search(w, calls, edits)
         assert w.index(pipeline) == index_before
         assert body(w.client.get(f"/v1/pipelines/{pipeline}/status")) == ready_before
     w.check_sentinel()

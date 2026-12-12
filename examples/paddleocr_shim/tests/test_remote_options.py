@@ -10,7 +10,7 @@ from paddleocr_shim.app import create_app
 from paddleocr_shim.remote import PaddleServingEngine
 
 
-@pytest.mark.parametrize("options", [{"pipeline": "vl"}, {"lang": "de"}, {"heading_levels": True}])
+@pytest.mark.parametrize("options", [{"pipeline": "structure_v3"}, {"lang": "de"}, {"heading_levels": True}])
 def test_remote_schema_and_validation_do_not_offer_local_only_options(options):
     sent = []
 

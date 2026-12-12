@@ -199,13 +199,4 @@ PROBES = [
         tier="C",
         note="No seal ground truth is provided; this checks loading only, not seal recognition accuracy.",
     ),
-    Probe(
-        id="paddleocr.vl",
-        engine="paddleocr",
-        fixture="scan_table.png",
-        options={"pipeline": "vl"},
-        predicate=tables(True),
-        requires=("env:OCR_LIVE_PADDLE_VL",),
-        tier="C",
-    ),
 ]

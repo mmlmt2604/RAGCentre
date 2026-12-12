@@ -9,7 +9,7 @@ both cases one implementation of the rules, so adapters only supply storage:
 * ``InStoreCatalog``: the adapter supplies ``read`` and ``write`` callables that keep one JSON
   string per collection inside the database itself.
 * ``LocalCatalog``: a small SQLite file at ``<data dir>/store_catalogs/<type>.db`` keyed by
-  ``(instance key, collection)``. Use it only when the store has nowhere to put the data (Pinecone).
+  ``(instance key, collection)``. Use it when the store has nowhere to put collection metadata.
   If the file is lost the collections are orphaned and rebuildable, like losing the core database.
 
 Both implement ``Catalog``. ``ensure`` creates the entry, or checks the existing one against the

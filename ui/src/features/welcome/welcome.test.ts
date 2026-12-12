@@ -71,14 +71,14 @@ describe("shim command", () => {
     } else {
       expect(command).toContain(`--host ${container || mode === "remote" ? "0.0.0.0" : "127.0.0.1"} --port ${port}`);
       expect(watchUrl).toBe(mode === "remote" ? null : `http://${container ? "host.docker.internal" : "127.0.0.1"}:${port}`);
-      if (id === "paddleocr") expect(command).toMatch(/uv sync &&\n {2}uv pip install paddlepaddle &&\n {2}uv run --no-sync/);
-      if (id === "easyocr" || id === "doctr") expect(command).toMatch(/uv pip install .*torch torchvision &&\n {2}uv sync/);
+      if (id === "docling") expect(command).toContain("uv sync --extra local");
+      if (id === "paddleocr") expect(command).toMatch(/uv sync --extra local &&\n {2}uv pip install paddlepaddle &&\n {2}uv run --no-sync/);
     }
   });
 
   it("matches the example shim ports in KNOWN_SHIMS", () => {
     expect(ENGINES.map(({ id, port }) => [id, port])).toEqual([
-      ["docling", 8701], ["mineru", 8702], ["paddleocr", 8703], ["surya", 8704], ["easyocr", 8705], ["doctr", 8706],
+      ["docling", 8701], ["mineru", 8702], ["paddleocr", 8703],
     ]);
   });
 });

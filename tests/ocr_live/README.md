@@ -19,13 +19,12 @@ fails a run; inspect its `met` field before treating it as evidence for a claim.
 Start the chosen shim as described in its README, then run from the repository root:
 
 ```sh
-uv run python tests/ocr_live/runner.py --engine surya=http://127.0.0.1:8704 --tier C --report surya.json
+uv run python tests/ocr_live/runner.py --engine mineru=http://127.0.0.1:8702 --tier B --report mineru.json
 uv run python tests/ocr_live/runner.py --engine paddleocr=http://127.0.0.1:8703 --tier C --report paddleocr.json
 uv run python tests/ocr_live/runner.py --engine docling=http://127.0.0.1:8701 --tier C --report docling.json
 ```
 
-Use engine names `docling`, `doctr`, `easyocr`, `mineru`, `paddleocr`, or `surya`. The teaching
-Tesseract service uses `tesseract`. `--list` shows the selected matrix, and repeated `--probe GLOB`
+Use engine names `docling`, `mineru`, or `paddleocr`. `--list` shows the selected matrix, and repeated `--probe GLOB`
 flags narrow a run. Tiers are cumulative: A checks validation, B checks basic recognition, and C
 adds specialty and strategy comparisons. Reports preserve the engine version, options, controls,
 measurements, and skipped requirements. Exit zero means the executed gates passed; it does not
@@ -48,10 +47,10 @@ requirements appear in `--list` and in skipped report entries.
 
 ## Real host strategy loop
 
-With the teaching Tesseract shim running:
+With Docling running:
 
 ```sh
-OCR_LIVE_WORKFLOW_URL=http://127.0.0.1:18710 uv run pytest tests/ocr_live/test_user_workflow_live.py -q
+OCR_LIVE_WORKFLOW_URL=http://127.0.0.1:8701 uv run pytest tests/ocr_live/test_user_workflow_live.py -q
 ```
 
 This uses real outbound HTTP, workers, ingestion, query, and the parse cache. It verifies that an
@@ -60,13 +59,13 @@ options creates a new parse fingerprint, and returning to the original strategy 
 For another engine, also set `OCR_LIVE_WORKFLOW_OPTIONS` and
 `OCR_LIVE_WORKFLOW_CHANGED_OPTIONS` to two distinct, valid JSON option objects.
 
-The browser variant specifically expects Tesseract's `lang` option and installed `eng`/`osd`
-language packs. After `npm --prefix ui ci` and `npm --prefix ui run build`:
+The browser variant uses Docling's `force_full_page_ocr` option. After `npm --prefix ui ci` and
+`npm --prefix ui run build`:
 
 ```sh
-OCR_LIVE_WORKFLOW_URL=http://127.0.0.1:18710 npm --prefix ui run e2e -- ocr-engine.spec.ts
+OCR_LIVE_WORKFLOW_URL=http://127.0.0.1:8701 npm --prefix ui run e2e -- ocr-engine.spec.ts
 ```
 
-It uploads the real scan, queries the first pipeline, edits `lang` through the schema form, creates
+It uploads the real scan, queries the first pipeline, edits `force_full_page_ocr` through the schema form, creates
 a new pipeline, and searches its OCR output. The ordinary browser suite uses a synthetic parser
 service and skips this opt-in test.

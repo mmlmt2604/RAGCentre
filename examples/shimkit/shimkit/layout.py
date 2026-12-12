@@ -1,10 +1,9 @@
 """Paragraphs, reading order and heading guesses for engines that only return text lines.
 
-EasyOCR, docTR and Tesseract find text lines (or pieces of lines) and read them, but they do not lay
-out a page: they give no paragraphs, headings or reading order. :func:`lines_to_ir` builds those from
-the geometry alone:
+Some OCR engines return text lines without page structure. :func:`lines_to_ir` uses the geometry
+to group paragraphs, infer headings, and order text.
 
-1. :func:`merge_rows` joins pieces of one text line (EasyOCR splits a line at wide gaps) when they
+1. :func:`merge_rows` joins pieces of one text line when they
    overlap vertically and the gap between them is small.
 2. :func:`group_paragraphs` adds a line to the paragraph above it when it starts close below that
    paragraph's last line, overlaps it horizontally and has about the same height. Paragraphs are

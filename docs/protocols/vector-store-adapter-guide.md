@@ -169,15 +169,15 @@ read/write callbacks and a read-back check alone cannot prevent lost updates bet
 Callbacks must provide read-after-write visibility for catalog metadata, even if vector search
 itself is eventually consistent.
 
-For Pinecone, which has no collection metadata slot, use:
+For a database without collection metadata, use:
 
 ```python
-catalog = LocalCatalog(data_dir, "pinecone", instance_key="nonsecret-host/index-name")
+catalog = LocalCatalog(data_dir, "custom_store", instance_key="nonsecret-host/index-name")
 # same get / ensure / drop API
 catalog.close()
 ```
 
-This uses `<data_dir>/store_catalogs/pinecone.db`, keyed by `(instance key, collection)`. Choose
+This uses `<data_dir>/store_catalogs/custom_store.db`, keyed by `(instance key, collection)`. Choose
 a stable nonsecret key identifying the physical target, including tenant/database/index where
 needed. Two providers using the same target must use the same key; credential rotation must not
 change it. `BEGIN IMMEDIATE` transactions serialize concurrent ensures across SQLite handles

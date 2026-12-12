@@ -75,9 +75,9 @@ describe("OCR readiness", () => {
   it("announces a shim that starts while the page is open", async () => {
     const { state, queryClient } = renderApp("/providers");
     await within(bar()).findByText("OCR ready");
-    state.runningShims = ["http://surya:8704"];
+    state.runningShims = ["http://mineru:8702"];
     await queryClient.invalidateQueries({ queryKey: keys.ocr });
-    expect(await within(screen.getByRole("region", { name: "Notifications" })).findByText("Found surya-shim")).toBeInTheDocument();
+    expect(await within(screen.getByRole("region", { name: "Notifications" })).findByText("Found mineru-shim")).toBeInTheDocument();
   });
 
   it("offers found shims when adding a parser", async () => {

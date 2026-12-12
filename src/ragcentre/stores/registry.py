@@ -24,15 +24,6 @@ BUILTIN = {
     # Optional-extra adapters import their client library lazily, so listing them is always safe.
     "qdrant": "ragcentre.stores.qdrant:STORE_TYPE",
     "pgvector": "ragcentre.stores.pgvector:STORE_TYPE",
-    "chroma": "ragcentre.stores.chroma:STORE_TYPE",
-    "lancedb": "ragcentre.stores.lancedb:STORE_TYPE",
-    "redis": "ragcentre.stores.redis:STORE_TYPE",
-    "weaviate": "ragcentre.stores.weaviate:STORE_TYPE",
-    "elasticsearch": "ragcentre.stores.elasticsearch:STORE_TYPE",
-    "opensearch": "ragcentre.stores.opensearch:STORE_TYPE",
-    "milvus": "ragcentre.stores.milvus:STORE_TYPE",
-    "pinecone": "ragcentre.stores.pinecone:STORE_TYPE",
-    "mongodb": "ragcentre.stores.mongodb:STORE_TYPE",
     "http": "ragcentre.stores.http:STORE_TYPE",
 }
 

@@ -18,15 +18,6 @@ const profiles: Profile[] = [
   { type: 'http', config: { url: `http://127.0.0.1:${Number(process.env.RAGCENTRE_E2E_PORT ?? 8711) + 2000}` } },
   { type: 'qdrant', config: { url: 'http://127.0.0.1:56333', quantization: 'binary' }, tune: ['hnsw_ef', 96] },
   { type: 'pgvector', config: { host: '127.0.0.1', port: 54329, dbname: 'ragcentre', user: 'ragcentre', vector_type: 'halfvec' }, secrets: { password: 'RAGCENTRE_PROVIDER_E2E_PG_PASSWORD' }, tune: ['ef_search', 96] },
-  { type: 'chroma', config: { mode: 'http', host: '127.0.0.1', port: 58000 }, tune: ['ef_search', 96] },
-  { type: 'lancedb', config: {} },
-  { type: 'redis', config: { url: 'redis://127.0.0.1:56379/0', algorithm: 'hnsw' }, tune: ['ef_runtime', 96] },
-  { type: 'weaviate', config: { url: 'http://127.0.0.1:58080', grpc_port: 50051 }, tune: ['hnsw_ef', 96] },
-  { type: 'elasticsearch', config: { url: 'http://127.0.0.1:59200', index_options: 'int8_hnsw' }, tune: ['num_candidates_factor', 20] },
-  { type: 'opensearch', config: { url: 'http://127.0.0.1:59201', engine: 'lucene' } },
-  { type: 'milvus', config: { uri: 'http://127.0.0.1:59530', index_type: 'HNSW' }, tune: ['hnsw_ef', 96] },
-  { type: 'pinecone', config: { controller_host: 'http://localhost:55080' }, secrets: { api_key: 'RAGCENTRE_PROVIDER_E2E_PINECONE_KEY' } },
-  { type: 'mongodb', config: { exact: false }, secrets: { uri: 'RAGCENTRE_PROVIDER_E2E_MONGODB_URI' }, tune: ['num_candidates_factor', 17] },
 ];
 
 async function setField(page: Page, key: string, value: string | number | boolean) {
@@ -44,21 +35,10 @@ for (const profile of profiles) {
     page.setDefaultTimeout(15_000);
     const prefix = `browser-${profile.type.replaceAll('_', '-')}-${randomUUID().slice(0, 8)}`;
     const namespace = `br${randomUUID().replaceAll('-', '').slice(0, 24)}`;
-    let pineconeIndex: string | undefined;
     let pipeline: Pipeline | undefined;
-    const pineconeHeaders = { 'Api-Key': 'local-key', 'X-Pinecone-Api-Version': '2025-01', 'Content-Type': 'application/json' };
     const config = { ...profile.config };
     if (profile.type === 'pgvector') config.schema = namespace;
     else if (profile.type !== 'http') config.prefix = `${namespace}_`;
-    if (profile.type === 'pinecone') {
-      pineconeIndex = `rct-${randomUUID().slice(0, 12)}`;
-      const response = await fetch('http://localhost:55080/indexes', {
-        method: 'POST', headers: pineconeHeaders,
-        body: JSON.stringify({ name: pineconeIndex, dimension: 256, metric: 'cosine', spec: { serverless: { cloud: 'aws', region: 'us-east-1' } } }),
-      });
-      expect(response.ok, await response.text()).toBeTruthy();
-      config.index_name = pineconeIndex;
-    }
     try {
       const types = await api<{ items: ProviderType[] }>('GET', '/provider-types?limit=100');
       const type = types.items.find(item => item.kind === 'vector_store' && item.type === profile.type)!;
@@ -122,10 +102,6 @@ for (const profile of profiles) {
       if (pipeline) {
         await api('POST', `/pipelines/${pipeline.id}/archive`);
         await api('POST', '/admin/gc', { dry_run: false });
-      }
-      if (pineconeIndex) {
-        const removed = await fetch(`http://localhost:55080/indexes/${pineconeIndex}`, { method: 'DELETE', headers: pineconeHeaders });
-        expect(removed.ok).toBeTruthy();
       }
     }
   });

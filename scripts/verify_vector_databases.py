@@ -22,35 +22,12 @@ SUITES = {
     "sqlite_vec": ["test_m2_sqlite_vec", "test_v4_sqlite_vec"],
     "qdrant": ["test_m9_qdrant", "test_qdrant_server"],
     "pgvector": ["test_m9_pgvector"],
-    "chroma": ["test_m9_chroma", "test_m9_chroma_server"],
-    "lancedb": ["test_vs_lancedb"],
-    "redis": ["test_vs_redis"],
-    "weaviate": ["test_vs_weaviate"],
-    "elasticsearch": ["test_vs_elasticsearch"],
-    "opensearch": ["test_vs_opensearch"],
-    "milvus": ["test_vs_milvus", "test_vs_milvus_filter"],
-    "pinecone": ["test_vs_pinecone"],
-    "mongodb": ["test_vs_mongodb"],
     "http": ["test_v1_http_store", "test_http_store_network"],
 }
 LIVE_CONTRACTS = {
     "sqlite_vec": ("TestSqliteVecContract", "TestSqliteVecPrefixedContract"),
     "qdrant": ("TestQdrantContract", "TestQdrantServerContract"),
     "pgvector": ("TestPgvectorContract", "TestPgvectorHalfvecContract"),
-    "chroma": (
-        "TestChromaContract",
-        "TestChromaConfiguredContract",
-        "TestChromaCloudBatchContract",
-        "TestChromaServerContract",
-    ),
-    "lancedb": ("TestLanceDBContract",),
-    "redis": ("TestRedisFlatContract", "TestRedisHnswContract", "TestRedisHnswDefaultEfContract"),
-    "weaviate": ("TestWeaviateContract",),
-    "elasticsearch": ("TestElasticsearchContract", "TestElasticsearchFlatContract", "TestElasticsearchInt8Contract"),
-    "opensearch": ("TestOpenSearchFaissContract", "TestOpenSearchLuceneContract"),
-    "milvus": ("TestMilvusContract", "TestMilvusHnswContract"),
-    "pinecone": ("TestPineconeLocalContract",),
-    "mongodb": ("TestMongoDBApproximateContract", "TestMongoDBExactContract", "TestMongoDBPrefixedContract"),
     "http": ("TestHttpStore", "TestHttpStoreWithLimits", "TestHttpStoreNetwork"),
 }
 LIVE_CHECKS = ("test_healthcheck", "test_upsert_overwrite_and_count", "test_query_ordering_per_metric")
@@ -133,7 +110,6 @@ def main() -> int:
     command.extend(f"tests/{module}.py" for profile in profiles for module in SUITES[profile])
     env = dict(os.environ)
     env.pop("PYTEST_ADDOPTS", None)
-    env.setdefault("RAGCENTRE_TEST_PINECONE_URL", "http://localhost:55080")
     print(f"Running {', '.join(profiles)}. Evidence: {output.resolve()}", flush=True)
     try:
         with (output / "pytest.log").open("w") as log:

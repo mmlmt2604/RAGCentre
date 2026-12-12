@@ -59,8 +59,6 @@ export default defineConfig({
       RAGCENTRE_DATA_DIR: dataDir,
       RAGCENTRE_LOG_LEVEL: "WARNING",
       RAGCENTRE_PROVIDER_E2E_PG_PASSWORD: "ragcentre",
-      RAGCENTRE_PROVIDER_E2E_PINECONE_KEY: "local-key",
-      RAGCENTRE_PROVIDER_E2E_MONGODB_URI: "mongodb://127.0.0.1:57017/?directConnection=true",
     },
   }],
 });

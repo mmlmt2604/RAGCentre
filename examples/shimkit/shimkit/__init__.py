@@ -1,5 +1,4 @@
-"""Shared pieces for the example ``ragcentre.parser/v1`` shims (Docling, MinerU, PaddleOCR, Surya, EasyOCR,
-docTR)."""
+"""Shared tools for Docling, MinerU, PaddleOCR, and custom ``ragcentre.parser/v1`` shims."""
 
 from shimkit.html import first_heading_level, html_to_text, split_list_items, table_to_markdown
 from shimkit.ir import IR_VERSION, build_ir

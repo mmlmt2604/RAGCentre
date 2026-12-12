@@ -11,14 +11,6 @@ from ragcentre.providers.manager import destination_hash
 CASES = [
     ("qdrant", {"url": "http://127.0.0.1:6333"}, "api_key", {"hnsw_ef": 77}),
     ("pgvector", {}, "dsn", {"ef_search": 77, "max_scan_tuples": 12345}),
-    ("chroma", {}, "token", {"ef_search": 77}),
-    ("lancedb", {}, "api_key", {"nprobes": 3}),
-    ("redis", {"algorithm": "hnsw"}, "password", {"ef_runtime": 77}),
-    ("weaviate", {"url": "http://127.0.0.1:8080"}, "api_key", {"hnsw_ef": 77}),
-    ("elasticsearch", {"url": "http://127.0.0.1:9200"}, "api_key", {"num_candidates_factor": 17}),
-    ("opensearch", {"url": "http://127.0.0.1:9200"}, "password", {"num_candidates_factor": 17}),
-    ("milvus", {"uri": "http://127.0.0.1:19530", "index_type": "HNSW"}, "token", {"hnsw_ef": 77}),
-    ("mongodb", {}, "uri", {"exact": True, "num_candidates_factor": 17}),
 ]
 
 

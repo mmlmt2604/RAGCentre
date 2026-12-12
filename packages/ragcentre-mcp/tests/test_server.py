@@ -44,18 +44,18 @@ def text_of(result: Any) -> str:
 # ---- startup ------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("version", ["0.0.2", "0.0.3"])
+@pytest.mark.parametrize("version", ["0.0.0", "0.0.0.dev1"])
 async def test_old_server_is_refused(version: str) -> None:
     api = RagcentreApi("http://rag.test", "t", transport=FakeApi(version=version).transport())
     try:
-        with pytest.raises(StartupError, match=rf"{re.escape(version)} is too old.*0\.0\.4"):
+        with pytest.raises(StartupError, match=rf"{re.escape(version)} is too old.*0\.0\.1"):
             await startup(api, Options())
     finally:
         await api.aclose()
 
 
 async def test_contract_server_is_accepted() -> None:
-    api = RagcentreApi("http://rag.test", "t", transport=FakeApi(version="0.0.4").transport())
+    api = RagcentreApi("http://rag.test", "t", transport=FakeApi(version="0.0.1").transport())
     try:
         assert (await startup(api, Options())).corpora
     finally:
